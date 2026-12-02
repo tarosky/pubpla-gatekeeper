@@ -68,6 +68,7 @@ Each feature uses these tiers to decide how strictly to act.
 **Basic authentication compatibility** (available)
 
 - Password-protected posts work even when `wp-login.php` is protected by Basic authentication. The password form is submitted to a REST API endpoint instead of `wp-login.php`, so you do not need to make any exception in your Basic authentication settings.
+- If your settings still exempt `wp-login.php?action=postpass`, requests that use the exemption to reach the login process (for example, by overriding `action` in the POST body) are rejected.
 
 ### Designed for teams and enterprises
 

@@ -94,6 +94,7 @@ pubpla-gatekeeper/
 ├── pubpla-gatekeeper.php                       # Main plugin file
 ├── includes/
 │   ├── class-pubpla-gatekeeper.php             # Main class
+│   ├── class-login-action-guard.php            # Rejects mismatched wp-login.php actions
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
 │   └── js/
@@ -143,6 +144,18 @@ The response is JSON when the request has `Accept: application/json` (sent by th
 Drafts and private posts are treated as missing so that the endpoint does not reveal which post IDs exist. For the same reason, the form keeps core's `wp-login.php?action=postpass` when the post is not publicly viewable (for example, a draft preview). Only logged-in users can see such forms.
 
 `tests/TestPostPasswordRest.php` checks that the cookie value is accepted by core's `post_password_required()`, so a change in core's hashing fails CI.
+
+## wp-login.php action guard
+
+Some sites protect `wp-login.php` with Basic authentication and exempt `?action=postpass`. The web server decides by the query string, but WordPress runs `$_REQUEST['action']`, so these requests pass the exemption and still reach the login process:
+
+- `?action=postpass` with `action=login` in the POST body (the default `request_order` is `GP`, so POST wins)
+- `?action=postpass&action=login` (PHP keeps the last value; the server rule may match the first)
+- more than `max_input_vars` parameters before `action=postpass` (PHP drops `action`, so WordPress falls back to `login`)
+
+`PubPla_Gatekeeper_Login_Action_Guard` rejects them with 400 on `login_init`, whatever the settings. It reads every `action` in the raw query string and rejects the request when they differ, when one is an array, or when they differ from the `$_REQUEST['action']` WordPress actually uses. Core screens never send such requests.
+
+With this plugin the exemption is no longer needed (see [Post password](#post-password)), so the guard is a safety net for sites that still have it. It does not cover `?key=` and `?checkemail`, which also switch the action; resetting a password still requires a valid key.
 
 ## Readme
 
