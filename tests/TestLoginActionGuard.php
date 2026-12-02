@@ -14,7 +14,7 @@ class TestLoginActionGuard extends WP_UnitTestCase {
 	 * Restore superglobals.
 	 */
 	public function tear_down() {
-		unset( $_SERVER['QUERY_STRING'], $_POST['action'] );
+		unset( $_SERVER['QUERY_STRING'], $_REQUEST['action'] );
 		parent::tear_down();
 	}
 
@@ -32,11 +32,11 @@ class TestLoginActionGuard extends WP_UnitTestCase {
 	 *
 	 * @dataProvider provider_requests
 	 * @param string     $query       Raw query string.
-	 * @param mixed|null $post_action POST action.
-	 * @param bool       $expected    Whether it is rejected.
+	 * @param mixed|null $request_action Action WordPress uses ($_REQUEST).
+	 * @param bool       $expected       Whether it is rejected.
 	 */
-	public function test_is_ambiguous( $query, $post_action, $expected ) {
-		$this->assertSame( $expected, PubPla_Gatekeeper_Login_Action_Guard::is_ambiguous( $query, $post_action ) );
+	public function test_is_ambiguous( $query, $request_action, $expected ) {
+		$this->assertSame( $expected, PubPla_Gatekeeper_Login_Action_Guard::is_ambiguous( $query, $request_action ) );
 	}
 
 	/**
@@ -46,22 +46,22 @@ class TestLoginActionGuard extends WP_UnitTestCase {
 	 */
 	public function provider_requests() {
 		return array(
-			// Rejected: the bypasses.
-			'POST overrides GET'          => array( 'action=postpass', 'login', true ),
-			'duplicate in query'          => array( 'action=postpass&action=login', null, true ),
-			'duplicate with leading space' => array( 'action=postpass&%20action=login', null, true ),
-			'array in query'              => array( 'action[]=postpass', null, true ),
-			'array in POST'               => array( 'action=postpass', array( 'login' ), true ),
+			// Rejected: the bypasses. The second value is $_REQUEST['action'] as PHP built it.
+			'POST overrides GET'           => array( 'action=postpass', 'login', true ),
+			'duplicate in query'           => array( 'action=postpass&action=login', 'login', true ),
+			'duplicate with leading space' => array( 'action=postpass&%20action=login', 'login', true ),
+			'dropped by max_input_vars'    => array( 'a=1&action=postpass', null, true ),
+			'array in query'               => array( 'action[]=postpass', array( 'postpass' ), true ),
+			'array in POST'                => array( 'action=postpass', array( 'login' ), true ),
 			// Allowed: what core screens send.
-			'login form'                  => array( '', null, false ),
-			'login form with redirect'    => array( 'redirect_to=%2Fwp-admin%2F', null, false ),
-			'post password form'          => array( 'action=postpass', null, false ),
-			'same action in both'         => array( 'action=postpass', 'postpass', false ),
-			'lost password'               => array( 'action=lostpassword', null, false ),
-			'reset password link'         => array( 'login=admin&key=abc&action=rp', null, false ),
-			'POST only'                   => array( '', 'login', false ),
-			'similar key'                 => array( 'xaction=login&action=postpass', null, false ),
-			'same action twice'           => array( 'action=postpass&action=postpass', null, false ),
+			'login form'                   => array( '', null, false ),
+			'login form with redirect'     => array( 'redirect_to=%2Fwp-admin%2F', null, false ),
+			'post password form'           => array( 'action=postpass', 'postpass', false ),
+			'lost password'                => array( 'action=lostpassword', 'lostpassword', false ),
+			'reset password link'          => array( 'login=admin&key=abc&action=rp', 'rp', false ),
+			'POST only'                    => array( '', 'login', false ),
+			'similar key'                  => array( 'xaction=login&action=postpass', 'postpass', false ),
+			'same action twice'            => array( 'action=postpass&action=postpass', 'postpass', false ),
 		);
 	}
 
@@ -70,7 +70,7 @@ class TestLoginActionGuard extends WP_UnitTestCase {
 	 */
 	public function test_guard_dies() {
 		$_SERVER['QUERY_STRING'] = 'action=postpass';
-		$_POST['action']         = 'login';
+		$_REQUEST['action']      = 'login';
 		$guard                   = new PubPla_Gatekeeper_Login_Action_Guard();
 		try {
 			$guard->guard();
@@ -85,7 +85,7 @@ class TestLoginActionGuard extends WP_UnitTestCase {
 	 */
 	public function test_guard_passes() {
 		$_SERVER['QUERY_STRING'] = 'action=postpass';
-		$_POST['action']         = wp_slash( 'postpass' );
+		$_REQUEST['action']      = wp_slash( 'postpass' );
 		$guard                   = new PubPla_Gatekeeper_Login_Action_Guard();
 		$guard->guard();
 		$this->assertTrue( true );

@@ -16,6 +16,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * - POST 本文の action で上書きする（既定の request_order は GP で、POST が勝つ）
  * - クエリに action を複数書く（PHP は最後の値を使い、サーバーのルールは最初の値に当たりうる）
+ * - max_input_vars を超える変数を前に置き、PHP に action を捨てさせる（既定の login になる）
+ *
+ * そこで、生のクエリ文字列にある action と、WordPress が実際に使う $_REQUEST['action'] を比べる。
  *
  * どちらも正規の画面からは発生しないので、設定に関係なく常に拒否する。
  *
@@ -39,9 +42,9 @@ class PubPla_Gatekeeper_Login_Action_Guard {
 	public function guard() {
 		$query = isset( $_SERVER['QUERY_STRING'] ) ? (string) $_SERVER['QUERY_STRING'] : '';
 		// 値を比べるだけで、何も処理しない。正規の画面に nonce はない。
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_action = isset( $_POST['action'] ) ? wp_unslash( $_POST['action'] ) : null;
-		if ( ! self::is_ambiguous( $query, $post_action ) ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$request_action = isset( $_REQUEST['action'] ) ? wp_unslash( $_REQUEST['action'] ) : null;
+		if ( ! self::is_ambiguous( $query, $request_action ) ) {
 			return;
 		}
 		wp_die(
@@ -54,11 +57,11 @@ class PubPla_Gatekeeper_Login_Action_Guard {
 	/**
 	 * action の解釈が食い違いうるか
 	 *
-	 * @param string     $query       生のクエリ文字列（$_SERVER['QUERY_STRING']）
-	 * @param mixed|null $post_action POST 本文の action（unslash 済み）。なければ null
+	 * @param string     $query          生のクエリ文字列（$_SERVER['QUERY_STRING']）
+	 * @param mixed|null $request_action WordPress が使う $_REQUEST['action']（unslash 済み）。なければ null
 	 * @return bool
 	 */
-	public static function is_ambiguous( $query, $post_action ) {
+	public static function is_ambiguous( $query, $request_action ) {
 		$actions = self::query_actions( $query );
 		if ( ! $actions ) {
 			// クエリに action がなければ、サーバーの例外にも当たらない。
@@ -73,7 +76,8 @@ class PubPla_Gatekeeper_Login_Action_Guard {
 		if ( count( array_unique( $actions ) ) > 1 ) {
 			return true;
 		}
-		return null !== $post_action && $actions[0] !== $post_action;
+		// POST での上書きも、PHP が action を取り込まなかった場合（null）も、ここで食い違う。
+		return $actions[0] !== $request_action;
 	}
 
 	/**

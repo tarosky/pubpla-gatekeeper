@@ -151,8 +151,9 @@ Some sites protect `wp-login.php` with Basic authentication and exempt `?action=
 
 - `?action=postpass` with `action=login` in the POST body (the default `request_order` is `GP`, so POST wins)
 - `?action=postpass&action=login` (PHP keeps the last value; the server rule may match the first)
+- more than `max_input_vars` parameters before `action=postpass` (PHP drops `action`, so WordPress falls back to `login`)
 
-`PubPla_Gatekeeper_Login_Action_Guard` rejects them with 400 on `login_init`, whatever the settings. A request is rejected when the query string has `action` with different values or as an array, or when the POST body has an `action` that differs from the query string. Core screens never send such requests.
+`PubPla_Gatekeeper_Login_Action_Guard` rejects them with 400 on `login_init`, whatever the settings. It reads every `action` in the raw query string and rejects the request when they differ, when one is an array, or when they differ from the `$_REQUEST['action']` WordPress actually uses. Core screens never send such requests.
 
 With this plugin the exemption is no longer needed (see [Post password](#post-password)), so the guard is a safety net for sites that still have it. It does not cover `?key=` and `?checkemail`, which also switch the action; resetting a password still requires a valid key.
 
