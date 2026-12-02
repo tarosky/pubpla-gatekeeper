@@ -112,12 +112,14 @@ class PubPla_Gatekeeper_Rest_Post_Password {
 	 * JS からのリクエストか（JSON の応答を期待しているか）
 	 *
 	 * apiFetch は Accept に application/json を付ける。ブラウザーのフォーム送信は付けない。
+	 * JSON の本文はフォームからは送れないので、JSON を送ってきたクライアントにも JSON で返す。
 	 *
 	 * @param WP_REST_Request $request リクエストオブジェクト
 	 * @return bool
 	 */
 	private function wants_json( $request ) {
-		return false !== strpos( (string) $request->get_header( 'accept' ), 'application/json' );
+		return false !== strpos( (string) $request->get_header( 'accept' ), 'application/json' )
+			|| $request->is_json_content_type();
 	}
 
 	/**

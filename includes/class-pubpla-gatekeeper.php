@@ -68,6 +68,11 @@ class PubPla_Gatekeeper {
 	 * @return string
 	 */
 	public function override_password_form( $output, $post ) {
+		if ( ! is_post_publicly_viewable( $post ) ) {
+			// 下書きのプレビューなど。エンドポイントは非公開の投稿を「見つからない」とするので、
+			// コアの wp-login.php に送る。プレビューできるのはログイン済みのユーザーに限られる。
+			return $output;
+		}
 		// エンドポイントは JS なしのフォーム送信にもリダイレクトで応えるので、送信先は常に書き換える。
 		// JS はエラーをフォーム上に表示するための上乗せで、未ビルドなら登録されず何もしない。
 		$rest_endpoint = rest_url( 'pubpla-gatekeeper/v1/post-password/' . $post->ID );
