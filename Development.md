@@ -94,6 +94,7 @@ pubpla-gatekeeper/
 ├── pubpla-gatekeeper.php                       # Main plugin file
 ├── includes/
 │   ├── class-pubpla-gatekeeper.php             # Main class
+│   ├── class-login-action-guard.php            # Rejects mismatched wp-login.php actions
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
 │   └── js/
@@ -143,6 +144,17 @@ The response depends on the `Accept` header:
 Drafts and private posts are treated as missing so that the endpoint does not reveal which post IDs exist.
 
 `tests/TestPostPasswordRest.php` checks that the cookie value is accepted by core's `post_password_required()`, so a change in core's hashing fails CI.
+
+## wp-login.php action guard
+
+Some sites protect `wp-login.php` with Basic authentication and exempt `?action=postpass`. The web server decides by the query string, but WordPress runs `$_REQUEST['action']`, so these requests pass the exemption and still reach the login process:
+
+- `?action=postpass` with `action=login` in the POST body (the default `request_order` is `GP`, so POST wins)
+- `?action=postpass&action=login` (PHP keeps the last value; the server rule may match the first)
+
+`PubPla_Gatekeeper_Login_Action_Guard` rejects them with 400 on `login_init`, whatever the settings. A request is rejected when the query string has `action` with different values or as an array, or when the POST body has an `action` that differs from the query string. Core screens never send such requests.
+
+With this plugin the exemption is no longer needed (see [Post password](#post-password)), so the guard is a safety net for sites that still have it. It does not cover `?key=` and `?checkemail`, which also switch the action; resetting a password still requires a valid key.
 
 ## Readme
 
