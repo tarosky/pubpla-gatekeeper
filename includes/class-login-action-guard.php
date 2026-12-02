@@ -23,6 +23,7 @@ defined( 'ABSPATH' ) || exit;
  * どちらも正規の画面からは発生しないので、設定に関係なく常に拒否する。
  *
  * @see https://core.trac.wordpress.org/ticket/52390
+ * @see https://core.trac.wordpress.org/ticket/28798#comment:7
  */
 class PubPla_Gatekeeper_Login_Action_Guard {
 
