@@ -131,16 +131,16 @@ Response:
 
 The password form posts here instead of `wp-login.php?action=postpass`, so it keeps working when `wp-login.php` is behind Basic authentication. On success the endpoint sets the same `wp-postpass_{COOKIEHASH}` cookie as core (`HttpOnly`, `SameSite=Lax`).
 
-The response depends on the `Accept` header:
+The response is JSON when the request has `Accept: application/json` (sent by the JS) or a JSON body (`Content-Type: application/json`, which HTML forms cannot send). Otherwise it is a redirect:
 
-| Case | JSON (`Accept: application/json`, sent by the JS) | Form submission without JS |
+| Case | JSON | Form submission without JS |
 |---|---|---|
 | Correct password | 200 `{ "url": permalink }` | 303 to the permalink |
 | Wrong password | 403 `rest_post_wrong_password` (no cookie) | 303 to the permalink (the form is shown again) |
 | Empty password | 400 `rest_post_no_password` | 303 to the permalink |
 | Missing or not publicly viewable post | 404 `rest_post_not_found` | 303 to the home page |
 
-Drafts and private posts are treated as missing so that the endpoint does not reveal which post IDs exist.
+Drafts and private posts are treated as missing so that the endpoint does not reveal which post IDs exist. For the same reason, the form keeps core's `wp-login.php?action=postpass` when the post is not publicly viewable (for example, a draft preview). Only logged-in users can see such forms.
 
 `tests/TestPostPasswordRest.php` checks that the cookie value is accepted by core's `post_password_required()`, so a change in core's hashing fails CI.
 

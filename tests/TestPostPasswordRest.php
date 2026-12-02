@@ -198,7 +198,32 @@ class TestPostPasswordRest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Password form action always points to the REST endpoint.
+	 * Clients that send a JSON body get JSON even without an Accept header.
+	 */
+	public function test_json_body_gets_json() {
+		$post_id = $this->protected_post();
+		$request = new WP_REST_Request( 'POST', '/pubpla-gatekeeper/v1/post-password/' . $post_id );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body( wp_json_encode( array( 'post_password' => 'secret' ) ) );
+		$response = $this->server->dispatch( $request );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( get_permalink( $post_id ), $response->get_data()['url'] );
+	}
+
+	/**
+	 * Previews of posts that are not publicly viewable keep core's form action.
+	 *
+	 * The endpoint treats them as missing, so they would never unlock.
+	 */
+	public function test_password_form_action_for_preview() {
+		$post_id = $this->protected_post( 'secret', array( 'post_status' => 'draft' ) );
+		$form    = get_the_password_form( $post_id );
+		$this->assertStringContainsString( 'wp-login.php?action=postpass', $form );
+		$this->assertStringNotContainsString( 'pubpla-gatekeeper/v1', $form );
+	}
+
+	/**
+	 * Password form action points to the REST endpoint for public posts.
 	 */
 	public function test_password_form_action() {
 		$post_id = $this->protected_post();
