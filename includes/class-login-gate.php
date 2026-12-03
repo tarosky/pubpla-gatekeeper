@@ -1,0 +1,81 @@
+<?php
+/**
+ * ログインの関門
+ *
+ * @package PubPla_Gatekeeper
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * ログインを許すかを決める
+ *
+ * 画面ではなく authenticate で強制するので、独自のログインフォーム、XML-RPC、
+ * REST API からのログインも同じ扱いになる。アプリケーションパスワードは authenticate を
+ * 通らない経路（determine_current_user）があるので、別に塞ぐ。
+ *
+ * ロックは機能が書き込む状態なので、どの機能が有効かに関係なく常に効かせる。
+ * 機能を止めても、ロック中のユーザーが入れるようにはならない（解除は WP-CLI など）。
+ */
+class PubPla_Gatekeeper_Login_Gate {
+
+	/**
+	 * 優先度。コアのパスワード確認（20）やスパムの確認（99）のあと
+	 */
+	const PRIORITY = 100;
+
+	/**
+	 * フックを登録する
+	 */
+	public static function register() {
+		add_filter( 'authenticate', array( __CLASS__, 'authenticate' ), self::PRIORITY, 3 );
+		add_filter( 'wp_is_application_passwords_available_for_user', array( __CLASS__, 'application_passwords_available' ), 10, 2 );
+	}
+
+	/**
+	 * ログインを判定する
+	 *
+	 * 認証に成功したユーザーだけを見る。パスワードが違うときは、コアのエラーをそのまま返す
+	 * （ロックされているかどうかを、パスワードを知らない人に漏らさない）。
+	 *
+	 * @param WP_User|WP_Error|null $user     ここまでの判定
+	 * @param string                $username ユーザー名
+	 * @param string                $password パスワード
+	 * @return WP_User|WP_Error|null
+	 */
+	public static function authenticate( $user, $username, $password ) {
+		if ( ! $user instanceof WP_User ) {
+			return $user;
+		}
+		if ( PubPla_Gatekeeper_User_State::is_locked( $user->ID ) ) {
+			return new WP_Error(
+				'pubpla_gatekeeper_locked',
+				esc_html__( 'このアカウントはロックされています。サイトの管理者に連絡してください。', 'pubpla-gatekeeper' )
+			);
+		}
+		/**
+		 * ログインを許すかを各機能が判定する
+		 *
+		 * 拒否するときは WP_Error を返す。認証に成功したユーザーだけが渡される。
+		 *
+		 * @param WP_User|WP_Error $user     認証に成功したユーザー
+		 * @param string           $username ユーザー名
+		 * @param string           $password パスワード
+		 */
+		return apply_filters( 'pubpla_gatekeeper_authenticate', $user, $username, $password );
+	}
+
+	/**
+	 * ロック中のユーザーにはアプリケーションパスワードを使わせない
+	 *
+	 * @param bool    $available 使えるか
+	 * @param WP_User $user      ユーザー
+	 * @return bool
+	 */
+	public static function application_passwords_available( $available, $user ) {
+		if ( PubPla_Gatekeeper_User_State::is_locked( $user->ID ) ) {
+			return false;
+		}
+		return $available;
+	}
+}

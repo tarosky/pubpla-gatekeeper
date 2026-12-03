@@ -51,6 +51,10 @@ class PubPla_Gatekeeper {
 		// wp-login.php の action の食い違いを拒否（設定に関係なく常に有効）
 		new PubPla_Gatekeeper_Login_Action_Guard();
 
+		// ユーザーの状態と、ロック中のユーザーを止める関門（設定に関係なく常に有効）
+		PubPla_Gatekeeper_User_State::register();
+		PubPla_Gatekeeper_Login_Gate::register();
+
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-command.php';
 			WP_CLI::add_command( 'pubpla-gatekeeper', 'PubPla_Gatekeeper_Command' );
@@ -66,6 +70,8 @@ class PubPla_Gatekeeper {
 	private function load_dependencies() {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-settings.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-tier.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-user-state.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-gate.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}
