@@ -24,6 +24,9 @@ class PubPla_Gatekeeper_Rest_Post_Password {
 	 * REST APIルートの登録
 	 */
 	public function register_routes() {
+		if ( ! PubPla_Gatekeeper_Settings::is_enabled( 'post_password' ) ) {
+			return;
+		}
 		register_rest_route(
 			self::NAMESPACE,
 			'/post-password/(?P<post_id>\d+)',

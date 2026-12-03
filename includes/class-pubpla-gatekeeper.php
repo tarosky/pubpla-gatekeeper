@@ -59,6 +59,7 @@ class PubPla_Gatekeeper {
 	 * 依存ファイルの読み込み
 	 */
 	private function load_dependencies() {
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-settings.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}
@@ -72,6 +73,10 @@ class PubPla_Gatekeeper {
 	 * @return string
 	 */
 	public function override_password_form( $output, $post ) {
+		if ( ! PubPla_Gatekeeper_Settings::is_enabled( 'post_password' ) ) {
+			// 無効ならコアのフォーム（wp-login.php?action=postpass）のまま。
+			return $output;
+		}
 		if ( ! is_post_publicly_viewable( $post ) ) {
 			// 下書きのプレビューなど。エンドポイントは非公開の投稿を「見つからない」とするので、
 			// コアの wp-login.php に送る。プレビューできるのはログイン済みのユーザーに限られる。
