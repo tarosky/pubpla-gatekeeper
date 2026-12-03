@@ -81,7 +81,8 @@ class PubPla_Gatekeeper_Tier {
 		if ( is_multisite() ) {
 			$tier = self::of_network( $user->ID );
 		} else {
-			$tier = self::on_current_site( $user->ID );
+			// 渡されたオブジェクトのまま判定する（リクエスト内で変えた権限も反映される）。
+			$tier = self::on_current_site( $user );
 		}
 		/**
 		 * ユーザーの段階を変える
@@ -128,8 +129,13 @@ class PubPla_Gatekeeper_Tier {
 		$tier = self::T0;
 		foreach ( array_keys( get_blogs_of_user( $user_id ) ) as $site_id ) {
 			switch_to_blog( $site_id );
-			$tier = max( $tier, self::on_current_site( $user_id ) );
-			restore_current_blog();
+			try {
+				// ユーザーオブジェクトはサイトごとに権限が違うので、ID から読み直す。
+				$tier = max( $tier, self::on_current_site( $user_id ) );
+			} finally {
+				// フィルターが例外を投げても、呼び出し元のサイトに戻す。
+				restore_current_blog();
+			}
 			if ( self::T4 === $tier ) {
 				break;
 			}
@@ -140,15 +146,15 @@ class PubPla_Gatekeeper_Tier {
 	/**
 	 * いまのサイトでの段階
 	 *
-	 * @param int $user_id ユーザー ID
+	 * @param WP_User|int $user ユーザーまたはユーザー ID
 	 * @return int
 	 */
-	private static function on_current_site( $user_id ) {
+	private static function on_current_site( $user ) {
 		$capabilities = self::capabilities();
 		krsort( $capabilities );
 		foreach ( $capabilities as $tier => $caps ) {
 			foreach ( (array) $caps as $cap ) {
-				if ( user_can( $user_id, $cap ) ) {
+				if ( user_can( $user, $cap ) ) {
 					return (int) $tier;
 				}
 			}

@@ -57,6 +57,48 @@ class TestTier extends WP_UnitTestCase {
 	}
 
 	/**
+	 * On a single site, the object passed in is used as is, including capabilities changed in memory.
+	 */
+	public function test_single_site_uses_given_object() {
+		if ( is_multisite() ) {
+			$this->markTestSkipped( 'Multisite reloads the user for each site.' );
+		}
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->allcaps['manage_options'] = true;
+		$this->assertSame( PubPla_Gatekeeper_Tier::T3, PubPla_Gatekeeper_Tier::of( $user ) );
+		$this->assertSame( PubPla_Gatekeeper_Tier::T0, PubPla_Gatekeeper_Tier::of( $user->ID ) );
+	}
+
+	/**
+	 * The current site is restored even when a filter throws.
+	 */
+	public function test_multisite_restores_site_on_exception() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$user_id = self::factory()->user->create( array( 'role' => 'subscriber' ) );
+		$site_id = self::factory()->blog->create();
+		add_user_to_blog( $site_id, $user_id, 'editor' );
+		add_filter(
+			'pubpla_gatekeeper_tier_capabilities',
+			function ( $capabilities ) use ( $site_id ) {
+				if ( get_current_blog_id() === $site_id ) {
+					throw new RuntimeException( 'boom' );
+				}
+				return $capabilities;
+			}
+		);
+		try {
+			PubPla_Gatekeeper_Tier::of( $user_id );
+			$this->fail( 'The exception should propagate.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'boom', $e->getMessage() );
+		}
+		$this->assertSame( get_main_site_id(), get_current_blog_id() );
+		$this->assertFalse( ms_is_switched() );
+	}
+
+	/**
 	 * Users without a role, and missing users, are T0.
 	 */
 	public function test_no_role_and_missing_user() {
