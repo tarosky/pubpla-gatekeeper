@@ -17,6 +17,9 @@ class TestPluginHeader extends WP_UnitTestCase {
 	 */
 	public function test_network_only() {
 		require_once ABSPATH . 'wp-admin/includes/plugin.php';
-		$this->assertTrue( is_network_only_plugin( plugin_basename( PUBPLA_GATEKEEPER_PATH . 'pubpla-gatekeeper.php' ) ) );
+		// is_network_only_plugin() reads the same header, but resolves the file under WP_PLUGIN_DIR,
+		// which is not where the plugin lives in CI.
+		$data = get_plugin_data( PUBPLA_GATEKEEPER_PATH . 'pubpla-gatekeeper.php', false, false );
+		$this->assertTrue( $data['Network'] );
 	}
 }
