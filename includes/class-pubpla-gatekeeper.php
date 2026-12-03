@@ -51,6 +51,11 @@ class PubPla_Gatekeeper {
 		// wp-login.php の action の食い違いを拒否（設定に関係なく常に有効）
 		new PubPla_Gatekeeper_Login_Action_Guard();
 
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-command.php';
+			WP_CLI::add_command( 'pubpla-gatekeeper', 'PubPla_Gatekeeper_Command' );
+		}
+
 		// フック登録（スクリプトは wp-dependencies.json から init で登録済み）
 		add_filter( 'the_password_form', array( $this, 'override_password_form' ), 10, 2 );
 	}
@@ -60,6 +65,7 @@ class PubPla_Gatekeeper {
 	 */
 	private function load_dependencies() {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-settings.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-tier.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}

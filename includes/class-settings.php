@@ -12,7 +12,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * 保存先はネットワーク全体で1つ（get_site_option）。プラグインはネットワーク有効化専用なので、
  * 設定もネットワーク単位にそろえる。単一サイトでは通常のオプションになる。
- * サイトごとに変えたい場合は pubpla_gatekeeper_feature_enabled フィルターで上書きする。
+ * 優先順位は「定数 > 保存値 > 既定値」で、最後に pubpla_gatekeeper_feature_enabled フィルターを通す。
+ * サイトごとに変えたい場合はフィルターで上書きする。
  *
  * 管理画面ができるまでは WP-CLI で切り替える（Development.md を参照）。
  */
@@ -46,7 +47,11 @@ class PubPla_Gatekeeper_Settings {
 	public static function is_enabled( $feature ) {
 		$defaults = self::defaults();
 		$saved    = get_site_option( self::OPTION, array() );
-		if ( is_array( $saved ) && array_key_exists( $feature, $saved ) ) {
+		$constant = self::constant_name( $feature );
+		if ( defined( $constant ) ) {
+			// wp-config.php で固定する。管理画面や WP-CLI からは変えられない。
+			$enabled = wp_validate_boolean( constant( $constant ) );
+		} elseif ( is_array( $saved ) && array_key_exists( $feature, $saved ) ) {
 			// WP-CLI は既定で文字列として保存する（"0" や "false"）。
 			$enabled = wp_validate_boolean( $saved[ $feature ] );
 		} else {
@@ -59,5 +64,17 @@ class PubPla_Gatekeeper_Settings {
 		 * @param string $feature 機能名
 		 */
 		return (bool) apply_filters( 'pubpla_gatekeeper_feature_enabled', $enabled, $feature );
+	}
+
+	/**
+	 * 機能を固定する定数の名前
+	 *
+	 * 例: post_password => PUBPLA_GATEKEEPER_FEATURE_POST_PASSWORD
+	 *
+	 * @param string $feature 機能名
+	 * @return string
+	 */
+	public static function constant_name( $feature ) {
+		return 'PUBPLA_GATEKEEPER_FEATURE_' . strtoupper( $feature );
 	}
 }
