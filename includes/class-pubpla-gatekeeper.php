@@ -59,6 +59,7 @@ class PubPla_Gatekeeper {
 	 * 依存ファイルの読み込み
 	 */
 	private function load_dependencies() {
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-settings.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}
@@ -72,6 +73,10 @@ class PubPla_Gatekeeper {
 	 * @return string
 	 */
 	public function override_password_form( $output, $post ) {
+		if ( ! PubPla_Gatekeeper_Settings::is_enabled( 'post_password' ) ) {
+			// 無効ならコアのフォーム（wp-login.php?action=postpass）のまま。
+			return $output;
+		}
 		if ( ! is_post_publicly_viewable( $post ) ) {
 			// 下書きのプレビューなど。エンドポイントは非公開の投稿を「見つからない」とするので、
 			// コアの wp-login.php に送る。プレビューできるのはログイン済みのユーザーに限られる。
@@ -81,6 +86,12 @@ class PubPla_Gatekeeper {
 		// JS はエラーをフォーム上に表示するための上乗せで、未ビルドなら登録されず何もしない。
 		$rest_endpoint = rest_url( 'pubpla-gatekeeper/v1/post-password/' . $post->ID );
 		wp_enqueue_script( 'pubpla-gatekeeper-post-password' );
-		return preg_replace( '/action="[^"]+"/u', sprintf( 'action="%s"', esc_url( $rest_endpoint ) ), $output );
+		// JS は印の付いたフォームだけを扱う。コアのままのフォーム（機能が無効なサイトなど）には触れない。
+		return preg_replace(
+			'/action="[^"]+"/u',
+			sprintf( 'action="%s" data-pubpla-gatekeeper="post-password"', esc_url( $rest_endpoint ) ),
+			$output,
+			1
+		);
 	}
 }

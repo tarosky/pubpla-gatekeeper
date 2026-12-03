@@ -95,6 +95,7 @@ pubpla-gatekeeper/
 ├── includes/
 │   ├── class-pubpla-gatekeeper.php             # Main class
 │   ├── class-login-action-guard.php            # Rejects mismatched wp-login.php actions
+│   ├── class-settings.php                      # Feature toggles and their defaults
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
 │   └── js/
@@ -109,6 +110,40 @@ pubpla-gatekeeper/
 ├── package.json                                # npm configuration
 └── .htpasswd                                   # Basic authentication credentials (development only)
 ```
+
+## Feature toggles
+
+Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` is the only place that sets the defaults, and `PubPla_Gatekeeper_Settings::is_enabled( $feature )` is what code checks.
+
+| Feature | Key | Default |
+|---|---|---|
+| Post password form via REST (Basic authentication compatibility) | `post_password` | On |
+
+Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
+
+Settings are stored network-wide in the `pubpla_gatekeeper_features` option (`get_site_option()`; a normal option on single sites). Until the settings screen exists, use WP-CLI. Write the whole value, because `patch` fails while the option does not exist yet:
+
+```bash
+# Single site
+npm run cli option update pubpla_gatekeeper_features '{"post_password":false}' -- --format=json
+# Multisite
+wp site option update pubpla_gatekeeper_features '{"post_password":false}' --format=json
+```
+
+To change a feature for one site only, use the `pubpla_gatekeeper_feature_enabled` filter. On multisite, check the site so that the other sites keep the network setting:
+
+```php
+add_filter( 'pubpla_gatekeeper_feature_enabled', function ( $enabled, $feature ) {
+	if ( 'post_password' === $feature && 3 === get_current_blog_id() ) {
+		return false;
+	}
+	return $enabled;
+}, 10, 2 );
+```
+
+Stored values are read with `wp_validate_boolean()`, so the strings WP-CLI saves by default (`"false"`, `"0"`) mean off.
+
+When `post_password` is off, the form posts to core's `wp-login.php?action=postpass` and the REST route is not registered. The JS only handles forms the plugin rewrote (marked with `data-pubpla-gatekeeper="post-password"`), so core forms are submitted normally.
 
 ## Multisite
 
