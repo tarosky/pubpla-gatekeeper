@@ -11,7 +11,8 @@
 jQuery( document ).ready( function( $ ) {
 	'use strict';
 
-	$( '.post-password-form' ).on( 'submit', function( e ) {
+	// サーバー側で送信先を書き換えたフォームだけ。コアのままのフォームは通常どおり送信させる。
+	$( 'form[data-pubpla-gatekeeper="post-password"]' ).on( 'submit', function( e ) {
 		e.preventDefault();
 
 		const $form = $( this );

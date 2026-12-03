@@ -130,15 +130,20 @@ npm run cli option update pubpla_gatekeeper_features '{"post_password":false}' -
 wp site option update pubpla_gatekeeper_features '{"post_password":false}' --format=json
 ```
 
-To change a feature for one site only, use the `pubpla_gatekeeper_feature_enabled` filter:
+To change a feature for one site only, use the `pubpla_gatekeeper_feature_enabled` filter. On multisite, check the site so that the other sites keep the network setting:
 
 ```php
 add_filter( 'pubpla_gatekeeper_feature_enabled', function ( $enabled, $feature ) {
-	return 'post_password' === $feature ? false : $enabled;
+	if ( 'post_password' === $feature && 3 === get_current_blog_id() ) {
+		return false;
+	}
+	return $enabled;
 }, 10, 2 );
 ```
 
-When `post_password` is off, the form posts to core's `wp-login.php?action=postpass` and the REST route is not registered.
+Stored values are read with `wp_validate_boolean()`, so the strings WP-CLI saves by default (`"false"`, `"0"`) mean off.
+
+When `post_password` is off, the form posts to core's `wp-login.php?action=postpass` and the REST route is not registered. The JS only handles forms the plugin rewrote (marked with `data-pubpla-gatekeeper="post-password"`), so core forms are submitted normally.
 
 ## Multisite
 

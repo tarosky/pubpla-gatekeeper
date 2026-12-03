@@ -42,11 +42,32 @@ class TestSettings extends WP_UnitTestCase {
 	}
 
 	/**
-	 * WP-CLI saves "0" as a string, which must still mean off.
+	 * WP-CLI saves values as strings by default, which must still be read as booleans.
+	 *
+	 * @dataProvider provider_stored_values
+	 * @param mixed $stored   Stored value.
+	 * @param bool  $expected Whether the feature is on.
 	 */
-	public function test_string_zero_is_off() {
-		update_site_option( PubPla_Gatekeeper_Settings::OPTION, array( 'post_password' => '0' ) );
-		$this->assertFalse( PubPla_Gatekeeper_Settings::is_enabled( 'post_password' ) );
+	public function test_stored_values( $stored, $expected ) {
+		update_site_option( PubPla_Gatekeeper_Settings::OPTION, array( 'post_password' => $stored ) );
+		$this->assertSame( $expected, PubPla_Gatekeeper_Settings::is_enabled( 'post_password' ) );
+	}
+
+	/**
+	 * Stored values.
+	 *
+	 * @return array
+	 */
+	public function provider_stored_values() {
+		return array(
+			'false'          => array( false, false ),
+			'string false'   => array( 'false', false ),
+			'string 0'       => array( '0', false ),
+			'int 0'          => array( 0, false ),
+			'true'           => array( true, true ),
+			'string true'    => array( 'true', true ),
+			'string 1'       => array( '1', true ),
+		);
 	}
 
 	/**
@@ -67,6 +88,7 @@ class TestSettings extends WP_UnitTestCase {
 		$form    = get_the_password_form( $post_id );
 		$this->assertStringContainsString( 'wp-login.php?action=postpass', $form );
 		$this->assertStringNotContainsString( 'pubpla-gatekeeper/v1', $form );
+		$this->assertStringNotContainsString( 'data-pubpla-gatekeeper', $form );
 
 		global $wp_rest_server;
 		$wp_rest_server = new WP_REST_Server();

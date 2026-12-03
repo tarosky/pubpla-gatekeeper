@@ -47,7 +47,8 @@ class PubPla_Gatekeeper_Settings {
 		$defaults = self::defaults();
 		$saved    = get_site_option( self::OPTION, array() );
 		if ( is_array( $saved ) && array_key_exists( $feature, $saved ) ) {
-			$enabled = (bool) $saved[ $feature ];
+			// WP-CLI は既定で文字列として保存する（"0" や "false"）。
+			$enabled = wp_validate_boolean( $saved[ $feature ] );
 		} else {
 			$enabled = ! empty( $defaults[ $feature ] );
 		}

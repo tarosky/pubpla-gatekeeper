@@ -86,6 +86,12 @@ class PubPla_Gatekeeper {
 		// JS はエラーをフォーム上に表示するための上乗せで、未ビルドなら登録されず何もしない。
 		$rest_endpoint = rest_url( 'pubpla-gatekeeper/v1/post-password/' . $post->ID );
 		wp_enqueue_script( 'pubpla-gatekeeper-post-password' );
-		return preg_replace( '/action="[^"]+"/u', sprintf( 'action="%s"', esc_url( $rest_endpoint ) ), $output );
+		// JS は印の付いたフォームだけを扱う。コアのままのフォーム（機能が無効なサイトなど）には触れない。
+		return preg_replace(
+			'/action="[^"]+"/u',
+			sprintf( 'action="%s" data-pubpla-gatekeeper="post-password"', esc_url( $rest_endpoint ) ),
+			$output,
+			1
+		);
 	}
 }

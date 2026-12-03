@@ -220,6 +220,7 @@ class TestPostPasswordRest extends WP_UnitTestCase {
 		$form    = get_the_password_form( $post_id );
 		$this->assertStringContainsString( 'wp-login.php?action=postpass', $form );
 		$this->assertStringNotContainsString( 'pubpla-gatekeeper/v1', $form );
+		$this->assertStringNotContainsString( 'data-pubpla-gatekeeper', $form );
 	}
 
 	/**
@@ -229,5 +230,7 @@ class TestPostPasswordRest extends WP_UnitTestCase {
 		$post_id = $this->protected_post();
 		$form    = get_the_password_form( $post_id );
 		$this->assertStringContainsString( rest_url( 'pubpla-gatekeeper/v1/post-password/' . $post_id ), $form );
+		// The JS only handles forms with this marker.
+		$this->assertStringContainsString( 'data-pubpla-gatekeeper="post-password"', $form );
 	}
 }
