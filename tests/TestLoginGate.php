@@ -104,7 +104,7 @@ class TestLoginGate extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Application passwords do not go through the authenticate filter on API requests, so they are blocked separately.
+	 * Application passwords do not go through the authenticate filter on API requests, so they are blocked after the password matches.
 	 */
 	public function test_application_password_rejected() {
 		$user = $this->user();
@@ -117,6 +117,10 @@ class TestLoginGate extends WP_UnitTestCase {
 		PubPla_Gatekeeper_User_State::lock( $user->ID );
 		$result = wp_authenticate_application_password( null, 'gate-user', $password );
 		$this->assertWPError( $result );
-		$this->assertSame( 'application_passwords_disabled_for_user', $result->get_error_code() );
+		$this->assertSame( 'pubpla_gatekeeper_locked', $result->get_error_code() );
+
+		// With a wrong application password, the error is the same as for users who are not locked.
+		$result = wp_authenticate_application_password( null, 'gate-user', 'wrong-password' );
+		$this->assertSame( 'incorrect_password', $result->get_error_code() );
 	}
 }

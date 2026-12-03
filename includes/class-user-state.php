@@ -52,7 +52,7 @@ class PubPla_Gatekeeper_User_State {
 	 */
 	public static function register() {
 		// コアの wp_set_password()（パスワードのリセットなど）
-		add_action( 'wp_set_password', array( __CLASS__, 'on_set_password' ), 10, 2 );
+		add_action( 'wp_set_password', array( __CLASS__, 'on_set_password' ), 10, 3 );
 		// プロフィール画面や wp_update_user() での変更。WP 6.9 からは wp_set_password も発火するが、
 		// 6.6〜6.8 では発火しないので、こちらで拾う（二重に呼ばれても、2回目は変更待ちがないので何もしない）。
 		add_action( 'profile_update', array( __CLASS__, 'on_profile_update' ), 10, 2 );
@@ -81,7 +81,10 @@ class PubPla_Gatekeeper_User_State {
 			'source' => (string) $source,
 			'since'  => time(),
 		);
-		update_user_meta( $user_id, self::LOCK_META, $lock );
+		if ( ! update_user_meta( $user_id, self::LOCK_META, $lock ) && self::get_lock( $user_id ) !== $lock ) {
+			// 書き込みに失敗した（同じ値がすでに保存されている場合は false でも成功とみなす）。
+			return false;
+		}
 		WP_Session_Tokens::get_instance( $user_id )->destroy_all();
 		/**
 		 * ユーザーがロックされた
@@ -97,14 +100,13 @@ class PubPla_Gatekeeper_User_State {
 	 * ロックを解除する
 	 *
 	 * @param int $user_id ユーザー ID
-	 * @return bool 解除したか（ロックされていなければ false）
+	 * @return bool 解除したか（ロックされていない、または書き込みに失敗したら false）
 	 */
 	public static function unlock( $user_id ) {
 		$lock = self::get_lock( $user_id );
-		if ( ! $lock ) {
+		if ( ! $lock || ! delete_user_meta( $user_id, self::LOCK_META ) ) {
 			return false;
 		}
-		delete_user_meta( $user_id, self::LOCK_META );
 		/**
 		 * ユーザーのロックが解除された
 		 *
@@ -206,10 +208,18 @@ class PubPla_Gatekeeper_User_State {
 	/**
 	 * wp_set_password() でパスワードが変わった
 	 *
-	 * @param string $password 新しいパスワード
-	 * @param int    $user_id  ユーザー ID
+	 * WP 6.8 からは、古い方式のハッシュをログイン時に同じパスワードで作り直す（再ハッシュ）。
+	 * これはパスワードの変更ではないので、元のハッシュと同じパスワードなら変更待ちを残す。
+	 * 第3引数（元のユーザー）がない古い WP では、変更とみなす。
+	 *
+	 * @param string       $password      新しいパスワード
+	 * @param int          $user_id       ユーザー ID
+	 * @param WP_User|null $old_user_data 変更前のユーザー
 	 */
-	public static function on_set_password( $password, $user_id ) {
+	public static function on_set_password( $password, $user_id, $old_user_data = null ) {
+		if ( $old_user_data instanceof WP_User && wp_check_password( $password, $old_user_data->user_pass, (int) $user_id ) ) {
+			return;
+		}
 		self::clear_password_change( (int) $user_id );
 	}
 
@@ -246,6 +256,10 @@ class PubPla_Gatekeeper_User_State {
 		if ( ! $user || self::get_demotion( $user_id ) || ! get_role( $role ) ) {
 			return false;
 		}
+		if ( is_multisite() && ! is_user_member_of_blog( $user_id ) ) {
+			// 所属していないサイトで set_role() すると、降格ではなく加入になる。
+			return false;
+		}
 		$demotion = array(
 			'roles'  => array_values( $user->roles ),
 			'to'     => $role,
@@ -280,6 +294,14 @@ class PubPla_Gatekeeper_User_State {
 		}
 		delete_user_meta( $user_id, self::demotion_key() );
 		if ( array( $demotion['to'] ) !== array_values( $user->roles ) ) {
+			/**
+			 * 降格のあとに管理者がロールを変えていたので、元のロールに戻さず記録だけを消した
+			 *
+			 * @param int      $user_id  ユーザー ID
+			 * @param array    $demotion 消した降格の記録
+			 * @param string[] $roles    いまのロール
+			 */
+			do_action( 'pubpla_gatekeeper_demotion_discarded', $user_id, $demotion, array_values( $user->roles ) );
 			return false;
 		}
 		$user->set_role( '' );

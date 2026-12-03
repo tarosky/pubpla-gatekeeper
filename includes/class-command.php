@@ -113,12 +113,19 @@ class PubPla_Gatekeeper_Command extends WP_CLI_Command {
 	 */
 	public function unlock( $args ) {
 		$fetcher = new \WP_CLI\Fetchers\User();
+		$failed  = false;
 		foreach ( $fetcher->get_many( $args ) as $user ) {
-			if ( PubPla_Gatekeeper_User_State::unlock( $user->ID ) ) {
+			if ( ! PubPla_Gatekeeper_User_State::is_locked( $user->ID ) ) {
+				\WP_CLI::warning( sprintf( '%s is not locked.', $user->user_login ) );
+			} elseif ( PubPla_Gatekeeper_User_State::unlock( $user->ID ) ) {
 				\WP_CLI::success( sprintf( 'Unlocked %s.', $user->user_login ) );
 			} else {
-				\WP_CLI::warning( sprintf( '%s is not locked.', $user->user_login ) );
+				\WP_CLI::error( sprintf( 'Could not unlock %s.', $user->user_login ), false );
+				$failed = true;
 			}
+		}
+		if ( $failed ) {
+			\WP_CLI::halt( 1 );
 		}
 	}
 }

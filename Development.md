@@ -196,8 +196,11 @@ Features record what they decide about a user in `PubPla_Gatekeeper_User_State`.
 | Demotion | the original roles | user meta `{blog_prefix}pubpla_gatekeeper_demotion` (per site, like roles) | `demote()`, `restore()`, `get_demotion()` |
 
 - Locking also destroys the user's sessions. `locked` and `dormant` behave the same; only the reason differs.
-- A pending password change is cleared when the password changes (`wp_set_password`, and `profile_update` for WordPress 6.6-6.8, where `wp_update_user()` does not fire `wp_set_password`).
-- `demote()` keeps the first original roles if called twice. `restore()` gives the roles back only if the user still has the demoted role; if an admin changed the role in between, it only removes the record. Super admin status is not a role and is not touched.
+- A pending password change is cleared when the password changes (`wp_set_password`, and `profile_update` for WordPress 6.6-6.8, where `wp_update_user()` does not fire `wp_set_password`). Since WordPress 6.8, core rehashes old password hashes at login with the same password; that is not a change, so the flag stays.
+- `demote()` works on the current site. On multisite it refuses sites the user does not belong to (setting a role there would add the user). It keeps the first original roles if called twice.
+- `restore()` gives the roles back only if the user still has the demoted role. If an admin changed the role in between, it removes the record and fires `pubpla_gatekeeper_demotion_discarded` instead.
+- Super admin status is not a role and is not touched.
+- `lock()` and `unlock()` return false when the database write fails, without firing actions or destroying sessions.
 
 Every change fires an action, so it can be sent to an audit log: `pubpla_gatekeeper_user_locked`, `_user_unlocked`, `_password_change_required`, `_password_change_cleared`, `_user_demoted`, `_user_restored` (all with the `pubpla_gatekeeper` prefix; arguments are the user ID and the record).
 
@@ -207,7 +210,8 @@ Every change fires an action, so it can be sent to an audit log: `pubpla_gatekee
 
 - Locked users are rejected with `pubpla_gatekeeper_locked`. With a wrong password, core's error is returned unchanged, so the lock is not revealed.
 - Then the `pubpla_gatekeeper_authenticate` filter lets features reject a login (return a `WP_Error`). Only users who passed the password check are passed to it.
-- Application passwords are checked without `authenticate` on API requests, so locked users are also refused through `wp_is_application_passwords_available_for_user`.
+- Application passwords are checked without `authenticate` on API requests, so locked users are also refused on `wp_authenticate_application_password_errors`. That hook runs after the application password matched, so a wrong password still gets core's `incorrect_password`.
+- The plugin registers these hooks when its file is loaded, not on `init`, because other plugins may determine the current user (and authenticate an application password) before `init`.
 
 The gate is always on, whatever the feature settings: a lock written by a feature stays effective after the feature is turned off. Until the email unlock exists, unlock with WP-CLI:
 

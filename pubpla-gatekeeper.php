@@ -67,12 +67,6 @@ function pubpla_gatekeeper_register_assets() {
 }
 add_action( 'init', 'pubpla_gatekeeper_register_assets' );
 
-/**
- * プラグインの初期化
- */
-function pubpla_gatekeeper_init() {
-	PubPla_Gatekeeper::get_instance();
-}
-
-// プラグインの初期化
-add_action( 'plugins_loaded', 'pubpla_gatekeeper_init' );
+// プラグインの初期化。ログインの関門は、ほかのプラグインが現在のユーザーを確定させる前に
+// 登録しておきたいので、plugins_loaded を待たずに読み込んだ時点で始める。
+PubPla_Gatekeeper::get_instance();

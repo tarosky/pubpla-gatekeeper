@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * 画面ではなく authenticate で強制するので、独自のログインフォーム、XML-RPC、
  * REST API からのログインも同じ扱いになる。アプリケーションパスワードは authenticate を
- * 通らない経路（determine_current_user）があるので、別に塞ぐ。
+ * 通らない経路（determine_current_user）があるので、照合のあとのフックで別に塞ぐ。
  *
  * ロックは機能が書き込む状態なので、どの機能が有効かに関係なく常に効かせる。
  * 機能を止めても、ロック中のユーザーが入れるようにはならない（解除は WP-CLI など）。
@@ -29,7 +29,7 @@ class PubPla_Gatekeeper_Login_Gate {
 	 */
 	public static function register() {
 		add_filter( 'authenticate', array( __CLASS__, 'authenticate' ), self::PRIORITY, 3 );
-		add_filter( 'wp_is_application_passwords_available_for_user', array( __CLASS__, 'application_passwords_available' ), 10, 2 );
+		add_action( 'wp_authenticate_application_password_errors', array( __CLASS__, 'application_password_errors' ), 10, 2 );
 	}
 
 	/**
@@ -66,16 +66,18 @@ class PubPla_Gatekeeper_Login_Gate {
 	}
 
 	/**
-	 * ロック中のユーザーにはアプリケーションパスワードを使わせない
+	 * ロック中のユーザーはアプリケーションパスワードでも拒否する
 	 *
-	 * @param bool    $available 使えるか
-	 * @param WP_User $user      ユーザー
-	 * @return bool
+	 * コアがアプリケーションパスワードを照合して一致したあとに呼ばれる。照合の前に拒否すると
+	 * （wp_is_application_passwords_available_for_user など）、間違ったパスワードでも
+	 * 「使えない」という別のエラーになり、ロックされていることが分かってしまう。
+	 *
+	 * @param WP_Error $error    エラーを追加する
+	 * @param WP_User  $user     ユーザー
 	 */
-	public static function application_passwords_available( $available, $user ) {
+	public static function application_password_errors( $error, $user ) {
 		if ( PubPla_Gatekeeper_User_State::is_locked( $user->ID ) ) {
-			return false;
+			$error->add( 'pubpla_gatekeeper_locked', esc_html__( 'このアカウントはロックされています。サイトの管理者に連絡してください。', 'pubpla-gatekeeper' ) );
 		}
-		return $available;
 	}
 }

@@ -23,14 +23,14 @@ class TestUserState extends WP_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 		$this->fired = array();
-		foreach ( array( 'user_locked', 'user_unlocked', 'password_change_required', 'password_change_cleared', 'user_demoted', 'user_restored' ) as $name ) {
+		foreach ( array( 'user_locked', 'user_unlocked', 'password_change_required', 'password_change_cleared', 'user_demoted', 'user_restored', 'demotion_discarded' ) as $name ) {
 			add_action(
 				'pubpla_gatekeeper_' . $name,
 				function ( ...$args ) use ( $name ) {
 					$this->fired[ $name ] = $args;
 				},
 				10,
-				2
+				3
 			);
 		}
 	}
@@ -104,6 +104,25 @@ class TestUserState extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Rehashing the same password at login (WP 6.8+) is not a password change.
+	 */
+	public function test_rehash_keeps_password_change() {
+		global $wpdb;
+		$user_id = self::factory()->user->create( array( 'user_login' => 'rehash-user' ) );
+		require_once ABSPATH . WPINC . '/class-phpass.php';
+		$old_hash = ( new PasswordHash( 8, true ) )->HashPassword( 'same-password' );
+		$wpdb->update( $wpdb->users, array( 'user_pass' => $old_hash ), array( 'ID' => $user_id ) );
+		clean_user_cache( $user_id );
+		PubPla_Gatekeeper_User_State::require_password_change( $user_id );
+
+		$this->assertInstanceOf( WP_User::class, wp_authenticate( 'rehash-user', 'same-password' ) );
+		if ( function_exists( 'wp_password_needs_rehash' ) ) {
+			$this->assertNotSame( $old_hash, get_userdata( $user_id )->user_pass, 'Core rehashed the password.' );
+		}
+		$this->assertTrue( PubPla_Gatekeeper_User_State::needs_password_change( $user_id ) );
+	}
+
+	/**
 	 * A pending password change is cleared by wp_update_user() (profile screen), but not by other edits.
 	 */
 	public function test_password_change_cleared_by_profile_update() {
@@ -161,6 +180,51 @@ class TestUserState extends WP_UnitTestCase {
 		$this->assertSame( array( 'author' ), array_values( get_userdata( $user_id )->roles ) );
 		$this->assertNull( PubPla_Gatekeeper_User_State::get_demotion( $user_id ), 'The record is removed.' );
 		$this->assertArrayNotHasKey( 'user_restored', $this->fired );
+		$this->assertSame( array( 'author' ), $this->fired['demotion_discarded'][2], 'Discarding is audited too.' );
+	}
+
+	/**
+	 * A failed write is not reported as a lock, and sessions are kept.
+	 */
+	public function test_lock_write_failure() {
+		$user_id  = self::factory()->user->create();
+		$sessions = WP_Session_Tokens::get_instance( $user_id );
+		$sessions->create( time() + HOUR_IN_SECONDS );
+		add_filter( 'update_user_metadata', array( $this, 'fail_lock_write' ), 10, 3 );
+		$result = PubPla_Gatekeeper_User_State::lock( $user_id );
+		remove_filter( 'update_user_metadata', array( $this, 'fail_lock_write' ), 10 );
+
+		$this->assertFalse( $result );
+		$this->assertFalse( PubPla_Gatekeeper_User_State::is_locked( $user_id ) );
+		$this->assertCount( 1, $sessions->get_all() );
+		$this->assertArrayNotHasKey( 'user_locked', $this->fired );
+	}
+
+	/**
+	 * A failed delete is not reported as an unlock.
+	 */
+	public function test_unlock_write_failure() {
+		$user_id = self::factory()->user->create();
+		PubPla_Gatekeeper_User_State::lock( $user_id );
+		add_filter( 'delete_user_metadata', array( $this, 'fail_lock_write' ), 10, 3 );
+		$result = PubPla_Gatekeeper_User_State::unlock( $user_id );
+		remove_filter( 'delete_user_metadata', array( $this, 'fail_lock_write' ), 10 );
+
+		$this->assertFalse( $result );
+		$this->assertTrue( PubPla_Gatekeeper_User_State::is_locked( $user_id ) );
+		$this->assertArrayNotHasKey( 'user_unlocked', $this->fired );
+	}
+
+	/**
+	 * Make writes to the lock meta fail, as a database error would.
+	 *
+	 * @param mixed  $check    Short-circuit value.
+	 * @param int    $user_id  User ID.
+	 * @param string $meta_key Meta key.
+	 * @return mixed
+	 */
+	public function fail_lock_write( $check, $user_id, $meta_key ) {
+		return PubPla_Gatekeeper_User_State::LOCK_META === $meta_key ? false : $check;
 	}
 
 	/**
@@ -196,6 +260,22 @@ class TestUserState extends WP_UnitTestCase {
 		switch_to_blog( $site_id );
 		$this->assertTrue( PubPla_Gatekeeper_User_State::restore( $user_id ) );
 		$this->assertSame( array( 'administrator' ), array_values( get_userdata( $user_id )->roles ) );
+		restore_current_blog();
+	}
+
+	/**
+	 * On multisite, demoting on a site the user does not belong to would add them to it, so it is refused.
+	 */
+	public function test_multisite_demote_non_member() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$user_id = self::factory()->user->create( array( 'role' => 'editor' ) );
+		$site_id = self::factory()->blog->create();
+
+		switch_to_blog( $site_id );
+		$this->assertFalse( PubPla_Gatekeeper_User_State::demote( $user_id ) );
+		$this->assertFalse( is_user_member_of_blog( $user_id ) );
 		restore_current_blog();
 	}
 }
