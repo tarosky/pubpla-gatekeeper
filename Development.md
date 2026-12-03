@@ -110,6 +110,19 @@ pubpla-gatekeeper/
 └── .htpasswd                                   # Basic authentication credentials (development only)
 ```
 
+## Multisite
+
+The plugin is network-only (`Network: true` in the plugin header). Core turns every activation, from the admin screen, WP-CLI, or the REST API, into network activation.
+
+Per-site activation is not offered because the features protect users and logins, which are shared across the network:
+
+- A user locked out, demoted, or required to use 2FA on one site could log in through another site that does not run the plugin. On subdomain installs, the auth cookie is shared across subsites (`COOKIE_DOMAIN`), so that login is valid everywhere.
+- Super admins (T4) are network-wide.
+
+Cookie constants (`COOKIEHASH`, `COOKIEPATH`, `COOKIE_DOMAIN`) are network-wide regardless of how the plugin is activated. The post password cookie is therefore shared by subsites, the same as core's `wp-login.php?action=postpass`.
+
+If an option needs to differ per site (for example, the post password form), make it a per-site setting rather than relying on activation.
+
 ## REST API
 
 ### Post password

@@ -75,7 +75,7 @@ Each feature uses these tiers to decide how strictly to act.
 - Protection is enforced in the authentication process itself (`authenticate`), not on a particular screen or URL, so custom login forms are covered too.
 - State changes fire action hooks so you can forward them to your own audit log.
 - Each feature can be turned on or off independently.
-- WP-CLI commands and multisite are supported.
+- WP-CLI commands and multisite are supported. On multisite, the plugin can only be activated network-wide.
 - Works alongside other security plugins and Basic authentication.
 
 ## Installation
@@ -104,6 +104,10 @@ No. Two-factor authentication itself is provided by the Two Factor plugin. PubPl
 ### I protect `wp-login.php` with Basic authentication. Can visitors still view password-protected posts?
 
 Yes. Password-protected posts are handled through the REST API, so visitors never have to pass Basic authentication.
+
+### Can I activate it on only some sites of a multisite network?
+
+No. Users and logins are shared across the network, so protection on some sites only could be bypassed by logging in through another site. The plugin can only be activated network-wide.
 
 ## Changelog
 
