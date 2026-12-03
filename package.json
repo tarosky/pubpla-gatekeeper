@@ -13,6 +13,7 @@
 		"cli:test": "wp-env run tests-cli wp",
 		"setup-auth": "./scripts/setup-auth.sh",
 		"test": "RESULT=${PWD##*/} && wp-env run tests-cli ./wp-content/plugins/$RESULT/vendor/bin/phpunit -c ./wp-content/plugins/$RESULT/phpunit.xml.dist",
+		"test:multisite": "RESULT=${PWD##*/} && wp-env run tests-cli env WP_MULTISITE=1 ./wp-content/plugins/$RESULT/vendor/bin/phpunit -c ./wp-content/plugins/$RESULT/phpunit.xml.dist",
 		"package": "npm run build:js && npm run dump",
 		"build:js": "grab-deps js assets/js dist/js",
 		"dump": "grab-deps dump dist",

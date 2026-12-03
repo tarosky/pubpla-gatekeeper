@@ -72,6 +72,7 @@ composer lint      # PHPCS (WordPress Coding Standards)
 composer phpstan   # PHPStan level 5
 npm run lint       # ESLint
 npm test           # PHPUnit inside wp-env (requires `npm run start`)
+npm run test:multisite  # The same tests on multisite (multisite-only tests are skipped by `npm test`)
 npm run package    # Build assets/js -> dist/js and generate wp-dependencies.json
 ```
 
@@ -81,7 +82,7 @@ JavaScript sources live in `assets/js/` and are built into `dist/js/` by [grab-d
 
 ## CI/CD
 
-- **Pull requests**: `test.yml` runs PHPUnit (PHP 7.4/8.3 × WordPress 6.6/latest), PHPCS, PHPStan, and the asset build. `Status Check` is the single required check. After CI passes, Claude reviews the PR.
+- **Pull requests**: `test.yml` runs PHPUnit (PHP 7.4/8.3 × WordPress 6.6/latest, plus one multisite run), PHPCS, PHPStan, and the asset build. `Status Check` is the single required check. After CI passes, Claude reviews the PR.
 - **Merges to main**: release-drafter updates the draft release.
 - **Publishing a release**: `deploy.yml` builds the plugin, converts `README.md` to `readme.txt`, writes the tag as the version, and attaches `pubpla-gatekeeper.zip` to the release. The version in the source stays `nightly`.
 
@@ -96,6 +97,8 @@ pubpla-gatekeeper/
 │   ├── class-pubpla-gatekeeper.php             # Main class
 │   ├── class-login-action-guard.php            # Rejects mismatched wp-login.php actions
 │   ├── class-settings.php                      # Feature toggles and their defaults
+│   ├── class-tier.php                          # Permission tiers (T0-T4)
+│   ├── class-command.php                       # WP-CLI commands
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
 │   └── js/
@@ -121,6 +124,14 @@ Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` i
 
 Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
 
+A constant in `wp-config.php` fixes a feature, so the settings cannot change it. The name is `PUBPLA_GATEKEEPER_FEATURE_` plus the key in upper case:
+
+```php
+define( 'PUBPLA_GATEKEEPER_FEATURE_POST_PASSWORD', false );
+```
+
+The order is constant, then the saved option, then the default. The `pubpla_gatekeeper_feature_enabled` filter runs last.
+
 Settings are stored network-wide in the `pubpla_gatekeeper_features` option (`get_site_option()`; a normal option on single sites). Until the settings screen exists, use WP-CLI. Write the whole value, because `patch` fails while the option does not exist yet:
 
 ```bash
@@ -144,6 +155,33 @@ add_filter( 'pubpla_gatekeeper_feature_enabled', function ( $enabled, $feature )
 Stored values are read with `wp_validate_boolean()`, so the strings WP-CLI saves by default (`"false"`, `"0"`) mean off.
 
 When `post_password` is off, the form posts to core's `wp-login.php?action=postpass` and the REST route is not registered. The JS only handles forms the plugin rewrote (marked with `data-pubpla-gatekeeper="post-password"`), so core forms are submitted normally.
+
+## Permission tiers
+
+Protection gets stronger with the user's tier. `PubPla_Gatekeeper_Tier::of( $user )` decides it by the capabilities the user actually has, not by role names, so custom roles and `DISALLOW_FILE_MODS` are handled. The first matching tier wins:
+
+| Tier | Any of these capabilities | Typical role |
+|---|---|---|
+| T4 | `install_plugins`, `upload_plugins`, `edit_plugins`, `edit_themes`, `update_core` | Administrator (single site), super admin |
+| T3 | `manage_options`, `promote_users`, `create_users`, `edit_users` | Administrator |
+| T2 | `edit_others_posts`, `unfiltered_html` | Editor |
+| T1 | `edit_posts` | Author, contributor |
+| T0 | (none) | Subscriber |
+
+On multisite, super admins are T4, and other users get the highest tier across the sites they belong to. Users and logins are shared by the network, so logging in through a site where the user has a lower role must not weaken the protection. Core lets only super admins manage plugins and themes on multisite, so site administrators are T3.
+
+Check a user's tier with WP-CLI:
+
+```bash
+npm run cli pubpla-gatekeeper tier admin
+```
+
+Two filters change the result:
+
+- `pubpla_gatekeeper_tier_capabilities`: the capabilities for each tier (`array<int, string[]>`)
+- `pubpla_gatekeeper_user_tier`: the final tier for a user (`int $tier, WP_User $user`). The value is clamped to 0-4.
+
+The tier is computed on every call. Callers are login and state changes for now; add caching when something calls it on every request.
 
 ## Multisite
 

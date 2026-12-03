@@ -17,6 +17,14 @@ jobs:
       php_version: ${{ matrix.php }}
       wp_version: ${{ matrix.wp }}
 
+  test-multisite:
+    name: PHP UnitTest (multisite)
+    uses: tarosky/workflows/.github/workflows/wp-unit-test.yml@main
+    with:
+      php_version: '8.3'
+      wp_version: latest
+      composer_command: test:multisite
+
   phpcs:
     name: Check PHP Codes
     uses: tarosky/workflows/.github/workflows/phpcs.yml@main
@@ -60,7 +68,7 @@ jobs:
   status-check:
     name: Status Check
     runs-on: ubuntu-latest
-    needs: [ test, phpcs, phpstan, assets ]
+    needs: [ test, test-multisite, phpcs, phpstan, assets ]
     if: always()
     steps:
       - uses: re-actors/alls-green@release/v1

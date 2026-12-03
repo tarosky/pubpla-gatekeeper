@@ -79,6 +79,25 @@ class TestSettings extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A constant in wp-config.php beats the saved option. Constants cannot be undefined,
+	 * so this uses feature names that exist only in this test.
+	 */
+	public function test_constant_overrides_option() {
+		define( 'PUBPLA_GATEKEEPER_FEATURE_PUBPLA_TEST_OFF', 'false' );
+		define( 'PUBPLA_GATEKEEPER_FEATURE_PUBPLA_TEST_ON', true );
+		update_site_option(
+			PubPla_Gatekeeper_Settings::OPTION,
+			array(
+				'pubpla_test_off' => true,
+				'pubpla_test_on'  => false,
+			)
+		);
+		$this->assertSame( 'PUBPLA_GATEKEEPER_FEATURE_POST_PASSWORD', PubPla_Gatekeeper_Settings::constant_name( 'post_password' ) );
+		$this->assertFalse( PubPla_Gatekeeper_Settings::is_enabled( 'pubpla_test_off' ) );
+		$this->assertTrue( PubPla_Gatekeeper_Settings::is_enabled( 'pubpla_test_on' ) );
+	}
+
+	/**
 	 * When disabled, the form keeps core's action and the route is not registered.
 	 */
 	public function test_post_password_disabled() {
