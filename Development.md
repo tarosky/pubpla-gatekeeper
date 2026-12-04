@@ -101,6 +101,7 @@ pubpla-gatekeeper/
 │   ├── class-user-state.php                    # User states: lock, pending password change, demotion
 │   ├── class-login-gate.php                    # Rejects locked users at authenticate
 │   ├── class-lockout.php                       # Locks accounts after failed logins (#5)
+│   ├── class-login-errors.php                  # Same login errors for unknown and real users (#5)
 │   ├── class-command.php                       # WP-CLI commands
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
@@ -230,16 +231,21 @@ npm run cli pubpla-gatekeeper unlock admin   # also clears the login lockout
 |---|---|---|
 | Set by | features (dormant users, etc.) | failed logins |
 | Ends | when unlocked | 15 minutes after the last failure |
-| Right password | "locked" message | the same lockout error as a wrong password |
+| Right password | "locked" message | not checked; the same error as a wrong password |
 | Unknown usernames | not applicable | counted and locked the same way |
 
-- After 5 failures (`pubpla_gatekeeper_lockout_threshold`), every login for the account fails with `pubpla_gatekeeper_lockout`, whether the password is right or not, so a lockout tells an attacker nothing about the password. Failures while locked extend the lockout (`pubpla_gatekeeper_lockout_duration`, 15 minutes from the last failure).
+- After 5 failures (`pubpla_gatekeeper_lockout_threshold`), every login for the account fails with `pubpla_gatekeeper_lockout`. Failures while locked extend the lockout (`pubpla_gatekeeper_lockout_duration`, 15 minutes from the last failure).
+- While locked, the password is not checked at all (`wp_authenticate_user`, which core calls just before the check). Checking it would leak whether it is right through side effects: since WordPress 6.8, a right password with an old hash is rehashed, which takes time and clears password reset keys.
 - The threshold is the same for everyone. A threshold per tier would reveal which usernames exist, because unknown usernames would lock at a different count. Protect strong accounts with other means, such as enforcing 2FA (#8).
-- Unknown usernames are counted and locked like real ones. For the same reason, `invalid_username`, `invalid_email`, and `incorrect_password` become one error, `pubpla_gatekeeper_invalid_credentials`. The lost password screen still tells whether an account exists; that is not covered yet.
-- A real user is counted by user ID, so the username and the email address share the count. Unknown values are counted by a hash of the lowercased input.
-- Failures come from `wp_login_failed`, so every path through `wp_authenticate()` counts: login forms, `wp_signon()`, and XML-RPC.
-- While locked, application passwords are refused before they are checked (`wp_is_application_passwords_available_for_user`), so right and wrong ones get the same error. Application password failures are not counted: they are random and long, so credential stuffing does not apply.
-- A successful login (`wp_login`) clears the count.
+- Unknown usernames are counted and locked like real ones. `PubPla_Gatekeeper_Login_Errors` makes the rest look the same:
+  - `invalid_username`, `invalid_email`, and `incorrect_password` become one error, `pubpla_gatekeeper_invalid_credentials`.
+  - For unknown usernames, a dummy hash (`pubpla_gatekeeper_dummy_hash` site option, made by `wp_hash_password()`) is checked, so the response takes as long as for a real user.
+  - REST API errors for application passwords become the same error (401), including the refusal while locked, so REST does not reveal a lockout either.
+  - The lost password screen still tells whether an account exists; that is not covered yet.
+- A real user is counted by user ID, so the username and the email address share the count. If a username is another user's email address, core tries both users, so both are counted and either lockout blocks the login. Unknown values are counted by a hash of the lowercased input.
+- Failures come from `wp_login_failed`, so every path through `wp_authenticate()` counts: login forms, `wp_signon()`, and XML-RPC. XML-RPC takes application passwords in the same field, so a client that keeps using a revoked application password locks the account; this cannot be told apart from guessing passwords.
+- While locked, application passwords are refused on REST before they are checked (`wp_is_application_passwords_available_for_user`, only while authenticating, so a leaked one can still be revoked from the profile screen). REST failures are not counted: application passwords are random and long, so credential stuffing does not apply.
+- A login with a password clears the count, including XML-RPC. A sign-in with only a cookie does not.
 - Records are site transients (network-wide) named `pubpla_gatekeeper_lockout_u{ID}` or `pubpla_gatekeeper_lockout_n{hash}`. If a persistent object cache evicts one, the count starts over, so the lockout fails open. Concurrent failures may be counted as one.
 - Actions: `pubpla_gatekeeper_lockout_started` (user ID or 0, the username tried, the record) and `pubpla_gatekeeper_lockout_cleared` (user ID or 0, the key).
 

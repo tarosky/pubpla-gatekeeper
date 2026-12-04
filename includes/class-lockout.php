@@ -12,13 +12,13 @@ defined( 'ABSPATH' ) || exit;
  *
  * リスト型攻撃は送信元 IP を分散させるので、IP ではなくアカウントで数える。
  *
- * - ロック中は、パスワードが正しくても間違っていても同じエラーを返す。
- *   応答の違いからパスワードの正否を推測させないため。#3 のロック（パスワードが合ったときだけ
- *   ロックを告げる）とは別物で、状態も User_State ではなくここで持つ。
+ * - ロック中は、パスワードを照合せずに拒否する（wp_authenticate_user）。正しいパスワードの
+ *   ときだけ起きる処理（古いハッシュの再ハッシュなど）から、正否を推測させないため。
+ *   #3 のロック（パスワードが合ったときだけロックを告げる）とは別物で、状態も User_State
+ *   ではなくここで持つ。
  * - 存在しないユーザー名も同じように数えてロックする。閾値は全員共通にする。段階ごとに
  *   変えると、存在しないユーザー名との違いからアカウントの存在が分かる。
- * - 同じ理由で、ログインのエラー（存在しないユーザー名・メールアドレス、間違ったパスワード）を
- *   1種類にまとめる。
+ *   エラーをそろえるのは PubPla_Gatekeeper_Login_Errors。
  * - ロックは最後の失敗から一定時間（既定 15 分）で解ける。失敗が続く限り延びる。
  *
  * 失敗の記録はネットワーク共通の transient に置く。存在しないユーザー名はユーザーメタに
@@ -48,14 +48,18 @@ class PubPla_Gatekeeper_Lockout {
 	const ERROR_LOCKED = 'pubpla_gatekeeper_lockout';
 
 	/**
-	 * 認証情報が正しくないときのエラーコード
+	 * アプリケーションパスワードで認証している最中か
+	 *
+	 * @var bool
 	 */
-	const ERROR_INVALID = 'pubpla_gatekeeper_invalid_credentials';
+	private static $app_password_auth = false;
 
 	/**
-	 * 1種類にまとめるコアのエラーコード
+	 * このリクエストで、ロック中のためにアプリケーションパスワードを拒否したか
+	 *
+	 * @var bool
 	 */
-	const CORE_ERRORS = array( 'invalid_username', 'invalid_email', 'incorrect_password' );
+	private static $refused_app_password = false;
 
 	/**
 	 * フックを登録する
@@ -63,11 +67,14 @@ class PubPla_Gatekeeper_Lockout {
 	 * 機能の有効・無効は各フックの中で確かめる（設定を読む前に登録するため）。
 	 */
 	public static function register() {
-		add_filter( 'authenticate', array( __CLASS__, 'authenticate' ), self::PRIORITY, 3 );
+		add_filter( 'wp_authenticate_user', array( __CLASS__, 'before_password_check' ) );
+		add_filter( 'authenticate', array( __CLASS__, 'authenticate' ), self::PRIORITY, 2 );
 		add_action( 'wp_login_failed', array( __CLASS__, 'record_failure' ) );
-		add_action( 'wp_login', array( __CLASS__, 'on_login' ), 10, 2 );
+		// アプリケーションパスワードの認証の間だけ、使えなくする。
+		add_filter( 'application_password_is_api_request', array( __CLASS__, 'start_app_password_auth' ), PHP_INT_MAX );
 		add_filter( 'wp_is_application_passwords_available_for_user', array( __CLASS__, 'application_passwords_available' ), 10, 2 );
-		add_filter( 'shake_error_codes', array( __CLASS__, 'shake_error_codes' ) );
+		add_action( 'application_password_failed_authentication', array( __CLASS__, 'end_app_password_auth' ) );
+		add_action( 'application_password_did_authenticate', array( __CLASS__, 'end_app_password_auth' ) );
 	}
 
 	/**
@@ -115,23 +122,32 @@ class PubPla_Gatekeeper_Lockout {
 	 * 実在するユーザーはユーザー ID で数えるので、ユーザー名とメールアドレスのどちらで
 	 * 試されても同じアカウントとして数える。存在しないものは、入力を正規化したハッシュで数える。
 	 *
+	 * コアはユーザー名で照合して失敗すると、同じ値をメールアドレスとしても照合する。あるユーザーの
+	 * ユーザー名が別のユーザーのメールアドレスと同じなら、両方のキーを返す。
+	 *
 	 * @param string $identifier ユーザー名かメールアドレス
-	 * @return string 空のときは空文字列
+	 * @return string[] 空のときは空の配列
 	 */
-	public static function key( $identifier ) {
+	public static function keys( $identifier ) {
 		$identifier = trim( (string) $identifier );
 		if ( '' === $identifier ) {
-			return '';
+			return array();
 		}
-		// コアの照合と同じ順（ユーザー名、次にメールアドレス）。
+		$keys = array();
 		$user = get_user_by( 'login', $identifier );
-		if ( ! $user && is_email( $identifier ) ) {
-			$user = get_user_by( 'email', $identifier );
-		}
 		if ( $user ) {
-			return self::user_key( $user->ID );
+			$keys[] = self::user_key( $user->ID );
 		}
-		return self::PREFIX . 'n' . md5( strtolower( $identifier ) );
+		if ( is_email( $identifier ) ) {
+			$user = get_user_by( 'email', $identifier );
+			if ( $user ) {
+				$keys[] = self::user_key( $user->ID );
+			}
+		}
+		if ( ! $keys ) {
+			$keys[] = self::PREFIX . 'n' . md5( strtolower( $identifier ) );
+		}
+		return array_values( array_unique( $keys ) );
 	}
 
 	/**
@@ -147,13 +163,10 @@ class PubPla_Gatekeeper_Lockout {
 	/**
 	 * 失敗の記録
 	 *
-	 * @param string $key key() の値
+	 * @param string $key 記録のキー
 	 * @return array{count:int, last:int}|null
 	 */
 	public static function get_record( $key ) {
-		if ( '' === $key ) {
-			return null;
-		}
 		$record = get_site_transient( $key );
 		if ( ! is_array( $record ) || ! isset( $record['count'], $record['last'] ) ) {
 			return null;
@@ -170,7 +183,7 @@ class PubPla_Gatekeeper_Lockout {
 	 * transient の期限が切れていなくても、最後の失敗から期間が過ぎていれば解けている
 	 * （期間をフィルターで縮めた場合など）。
 	 *
-	 * @param string $key key() の値
+	 * @param string $key 記録のキー
 	 * @return bool
 	 */
 	public static function is_locked_out( $key ) {
@@ -181,9 +194,24 @@ class PubPla_Gatekeeper_Lockout {
 	}
 
 	/**
+	 * ユーザー名かメールアドレスがロック中か
+	 *
+	 * @param string $identifier ユーザー名かメールアドレス
+	 * @return bool
+	 */
+	public static function is_identifier_locked_out( $identifier ) {
+		foreach ( self::keys( $identifier ) as $key ) {
+			if ( self::is_locked_out( $key ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * ロックが解けるまでの秒数
 	 *
-	 * @param string $key key() の値
+	 * @param string $key 記録のキー
 	 * @return int ロックされていなければ 0
 	 */
 	public static function remaining( $key ) {
@@ -198,6 +226,8 @@ class PubPla_Gatekeeper_Lockout {
 	 * ログインの失敗を記録する
 	 *
 	 * ロック中の失敗も数え、期間を延ばす（攻撃が続く限りロックを保つ）。
+	 * wp_authenticate() を通る経路（ログインフォーム、wp_signon()、XML-RPC）が対象。
+	 * XML-RPC はアプリケーションパスワードも同じ欄で受け取るので、その失敗も数える。
 	 *
 	 * @param string $username ユーザー名かメールアドレス
 	 */
@@ -205,42 +235,15 @@ class PubPla_Gatekeeper_Lockout {
 		if ( ! self::enabled() ) {
 			return;
 		}
-		$key = self::key( $username );
-		if ( '' === $key ) {
-			return;
-		}
-		$record = self::get_record( $key );
-		// 期間が過ぎた記録は数え直す。
-		if ( ! $record || ( time() - $record['last'] ) >= self::duration() ) {
-			$record = array(
-				'count' => 0,
-				'last'  => 0,
-			);
-		}
-		$was_locked      = $record['count'] >= self::threshold();
-		$record['count'] = $record['count'] + 1;
-		$record['last']  = time();
-		set_site_transient( $key, $record, self::duration() );
-
-		if ( ! $was_locked && $record['count'] >= self::threshold() ) {
-			$user = self::user_of( $key );
-			/**
-			 * アカウントがロックされた
-			 *
-			 * 存在しないユーザー名のときは、ユーザー ID が 0 になる。
-			 *
-			 * @param int    $user_id  ユーザー ID（存在しないときは 0）
-			 * @param string $username 試されたユーザー名かメールアドレス
-			 * @param array  $record   失敗の記録
-			 */
-			do_action( 'pubpla_gatekeeper_lockout_started', $user, $username, $record );
+		foreach ( self::keys( $username ) as $key ) {
+			self::increment( $key, $username );
 		}
 	}
 
 	/**
 	 * 失敗の記録を消す
 	 *
-	 * @param string $key key() の値
+	 * @param string $key 記録のキー
 	 * @return bool 記録があって消したか
 	 */
 	public static function clear( $key ) {
@@ -261,67 +264,97 @@ class PubPla_Gatekeeper_Lockout {
 	}
 
 	/**
-	 * ログインを判定する
+	 * パスワードを照合する前に、ロック中のユーザーを止める
 	 *
-	 * それまでの判定（パスワードが正しいか）に関係なく、ロック中なら同じエラーにする。
+	 * コアのユーザー名・メールアドレスでの認証が、照合の直前に呼ぶ。
 	 *
-	 * @param WP_User|WP_Error|null $user     ここまでの判定
-	 * @param string                $username ユーザー名かメールアドレス
-	 * @param string                $password パスワード
-	 * @return WP_User|WP_Error|null
+	 * @param WP_User|WP_Error $user ユーザー
+	 * @return WP_User|WP_Error
 	 */
-	public static function authenticate( $user, $username, $password ) {
-		if ( ! self::enabled() || '' === trim( (string) $username ) ) {
-			// ユーザー名が空なのは Cookie での確認などで、ここでは扱わない。
-			return $user;
-		}
-		if ( self::is_locked_out( self::key( $username ) ) ) {
+	public static function before_password_check( $user ) {
+		if ( $user instanceof WP_User && self::enabled() && self::is_locked_out( self::user_key( $user->ID ) ) ) {
 			return self::locked_error();
-		}
-		if ( $user instanceof WP_Error && in_array( $user->get_error_code(), self::CORE_ERRORS, true ) ) {
-			return self::invalid_error();
 		}
 		return $user;
 	}
 
 	/**
-	 * ロック中はアプリケーションパスワードも使えなくする
+	 * ログインを判定する
 	 *
-	 * コアはこの判定をアプリケーションパスワードの照合より前に行うので、正しいパスワードでも
-	 * 間違ったパスワードでも同じエラーになる。アプリケーションパスワードの失敗は数えない
-	 * （推測できない長さの値で、リスト型攻撃の対象にならない）。
+	 * それまでの判定に関係なく、ロック中なら同じエラーにする（存在しないユーザー名や、
+	 * XML-RPC でのアプリケーションパスワードなど、照合の前に止められない経路も含めて）。
+	 * パスワードで認証できたら、失敗の記録を消す。Cookie だけでのサインイン（ユーザー名が空）では
+	 * 消さない。
+	 *
+	 * @param WP_User|WP_Error|null $user     ここまでの判定
+	 * @param string                $username ユーザー名かメールアドレス
+	 * @return WP_User|WP_Error|null
+	 */
+	public static function authenticate( $user, $username ) {
+		if ( ! self::enabled() || '' === trim( (string) $username ) ) {
+			return $user;
+		}
+		if ( self::is_identifier_locked_out( $username ) ) {
+			return self::locked_error();
+		}
+		if ( $user instanceof WP_User ) {
+			self::clear( self::user_key( $user->ID ) );
+		}
+		return $user;
+	}
+
+	/**
+	 * アプリケーションパスワードの認証が始まった
+	 *
+	 * コアはこのフィルターを通したあと、ユーザーを探して
+	 * wp_is_application_passwords_available_for_user を呼び、それから照合する。
+	 *
+	 * @param bool $is_api_request API のリクエストか
+	 * @return bool
+	 */
+	public static function start_app_password_auth( $is_api_request ) {
+		self::$app_password_auth = (bool) $is_api_request;
+		return $is_api_request;
+	}
+
+	/**
+	 * アプリケーションパスワードの認証が終わった
+	 */
+	public static function end_app_password_auth() {
+		self::$app_password_auth = false;
+	}
+
+	/**
+	 * ロック中はアプリケーションパスワードで認証させない
+	 *
+	 * 照合より前に判定されるので、正しいパスワードでも間違ったパスワードでも同じエラーになる。
+	 * 認証の最中だけ効かせる。プロフィール画面などでの管理（漏れた鍵の失効）は止めない。
+	 * REST での失敗は数えない（推測できない長さの値で、リスト型攻撃の対象にならない）。
 	 *
 	 * @param bool    $available 使えるか
 	 * @param WP_User $user      ユーザー
 	 * @return bool
 	 */
 	public static function application_passwords_available( $available, $user ) {
-		if ( ! $available || ! self::enabled() ) {
+		if ( ! $available || ! self::$app_password_auth || ! self::enabled() ) {
 			return $available;
 		}
-		return ! self::is_locked_out( self::user_key( $user->ID ) );
+		if ( self::is_locked_out( self::user_key( $user->ID ) ) ) {
+			self::$refused_app_password = true;
+			return false;
+		}
+		return $available;
 	}
 
 	/**
-	 * ログインに成功したら記録を消す
+	 * このリクエストで、ロック中のためにアプリケーションパスワードを拒否したか
 	 *
-	 * @param string  $user_login ユーザー名
-	 * @param WP_User $user       ユーザー
-	 */
-	public static function on_login( $user_login, $user ) {
-		self::clear( self::user_key( $user->ID ) );
-	}
-
-	/**
-	 * このプラグインのエラーでもログインフォームを揺らす
+	 * REST の応答でロックを明かさないために使う（PubPla_Gatekeeper_Login_Errors）。
 	 *
-	 * @param string[] $codes エラーコード
-	 * @return string[]
+	 * @return bool
 	 */
-	public static function shake_error_codes( $codes ) {
-		$codes[] = self::ERROR_LOCKED;
-		$codes[] = self::ERROR_INVALID;
-		return $codes;
+	public static function refused_app_password() {
+		return self::$refused_app_password;
 	}
 
 	/**
@@ -329,7 +362,7 @@ class PubPla_Gatekeeper_Lockout {
 	 *
 	 * @return WP_Error
 	 */
-	private static function locked_error() {
+	public static function locked_error() {
 		return new WP_Error(
 			self::ERROR_LOCKED,
 			sprintf(
@@ -341,28 +374,43 @@ class PubPla_Gatekeeper_Lockout {
 	}
 
 	/**
-	 * 認証情報が正しくないときのエラー
+	 * 失敗を1回数える
 	 *
-	 * ユーザー名が存在しないときと、パスワードが違うときで同じにする。
-	 *
-	 * @return WP_Error
+	 * @param string $key      記録のキー
+	 * @param string $username 試されたユーザー名かメールアドレス
 	 */
-	private static function invalid_error() {
-		return new WP_Error(
-			self::ERROR_INVALID,
-			sprintf(
-				'%s <a href="%s">%s</a>',
-				esc_html__( 'ユーザー名、メールアドレス、またはパスワードが正しくありません。', 'pubpla-gatekeeper' ),
-				esc_url( wp_lostpassword_url() ),
-				esc_html__( 'パスワードをお忘れですか？', 'pubpla-gatekeeper' )
-			)
-		);
+	private static function increment( $key, $username ) {
+		$record = self::get_record( $key );
+		// 期間が過ぎた記録は数え直す。
+		if ( ! $record || ( time() - $record['last'] ) >= self::duration() ) {
+			$record = array(
+				'count' => 0,
+				'last'  => 0,
+			);
+		}
+		$was_locked      = $record['count'] >= self::threshold();
+		$record['count'] = $record['count'] + 1;
+		$record['last']  = time();
+		set_site_transient( $key, $record, self::duration() );
+
+		if ( ! $was_locked && $record['count'] >= self::threshold() ) {
+			/**
+			 * アカウントがロックされた
+			 *
+			 * 存在しないユーザー名のときは、ユーザー ID が 0 になる。
+			 *
+			 * @param int    $user_id  ユーザー ID（存在しないときは 0）
+			 * @param string $username 試されたユーザー名かメールアドレス
+			 * @param array  $record   失敗の記録
+			 */
+			do_action( 'pubpla_gatekeeper_lockout_started', self::user_of( $key ), $username, $record );
+		}
 	}
 
 	/**
 	 * 記録のキーからユーザー ID を取り出す
 	 *
-	 * @param string $key key() の値
+	 * @param string $key 記録のキー
 	 * @return int 存在しないユーザー名のときは 0
 	 */
 	private static function user_of( $key ) {
