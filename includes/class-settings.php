@@ -35,6 +35,8 @@ class PubPla_Gatekeeper_Settings {
 		return array(
 			// 投稿パスワードのフォームを REST で処理する（Basic 認証併用モード、#1）。
 			'post_password' => true,
+			// 失敗をアカウント単位で数えてロックし、ログインのエラーを1種類にまとめる（#5）。
+			'lockout'       => true,
 		);
 	}
 

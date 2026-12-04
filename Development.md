@@ -100,6 +100,7 @@ pubpla-gatekeeper/
 │   ├── class-tier.php                          # Permission tiers (T0-T4)
 │   ├── class-user-state.php                    # User states: lock, pending password change, demotion
 │   ├── class-login-gate.php                    # Rejects locked users at authenticate
+│   ├── class-lockout.php                       # Locks accounts after failed logins (#5)
 │   ├── class-command.php                       # WP-CLI commands
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
@@ -123,6 +124,7 @@ Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` i
 | Feature | Key | Default |
 |---|---|---|
 | Post password form via REST (Basic authentication compatibility) | `post_password` | On |
+| [Login lockout](#login-lockout) per account, and one error for wrong usernames and passwords | `lockout` | On |
 
 Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
 
@@ -208,7 +210,7 @@ Every change fires an action, so it can be sent to an audit log: `pubpla_gatekee
 
 `PubPla_Gatekeeper_Login_Gate` hooks `authenticate` at priority 100, after core checks the password, so it applies to every login form, XML-RPC, and the REST API:
 
-- Locked users are rejected with `pubpla_gatekeeper_locked`. With a wrong password, core's error is returned unchanged, so the lock is not revealed.
+- Locked users are rejected with `pubpla_gatekeeper_locked`. With a wrong password, the error is the same as for users who are not locked, so the lock is not revealed.
 - Then the `pubpla_gatekeeper_authenticate` filter lets features reject a login (return a `WP_Error`). Only users who passed the password check are passed to it.
 - Application passwords are checked without `authenticate` on API requests, so locked users are also refused on `wp_authenticate_application_password_errors`. That hook runs after the application password matched, so a wrong password still gets core's `incorrect_password`.
 - The plugin registers these hooks when its file is loaded, not on `init`, because other plugins may determine the current user (and authenticate an application password) before `init`.
@@ -216,9 +218,32 @@ Every change fires an action, so it can be sent to an audit log: `pubpla_gatekee
 The gate is always on, whatever the feature settings: a lock written by a feature stays effective after the feature is turned off. Until the email unlock exists, unlock with WP-CLI:
 
 ```bash
-npm run cli pubpla-gatekeeper state admin    # lock, password_change, demoted_from (current site)
-npm run cli pubpla-gatekeeper unlock admin
+npm run cli pubpla-gatekeeper state admin    # lock, lockout, password_change, demoted_from (current site)
+npm run cli pubpla-gatekeeper unlock admin   # also clears the login lockout
 ```
+
+## Login lockout
+
+`PubPla_Gatekeeper_Lockout` counts failed logins per account, not per IP address, because credential-stuffing attacks spread over many addresses (#5). It is a different thing from the lock in [User states](#user-states):
+
+| | Lock (`User_State`) | Lockout |
+|---|---|---|
+| Set by | features (dormant users, etc.) | failed logins |
+| Ends | when unlocked | 15 minutes after the last failure |
+| Right password | "locked" message | the same lockout error as a wrong password |
+| Unknown usernames | not applicable | counted and locked the same way |
+
+- After 5 failures (`pubpla_gatekeeper_lockout_threshold`), every login for the account fails with `pubpla_gatekeeper_lockout`, whether the password is right or not, so a lockout tells an attacker nothing about the password. Failures while locked extend the lockout (`pubpla_gatekeeper_lockout_duration`, 15 minutes from the last failure).
+- The threshold is the same for everyone. A threshold per tier would reveal which usernames exist, because unknown usernames would lock at a different count. Protect strong accounts with other means, such as enforcing 2FA (#8).
+- Unknown usernames are counted and locked like real ones. For the same reason, `invalid_username`, `invalid_email`, and `incorrect_password` become one error, `pubpla_gatekeeper_invalid_credentials`. The lost password screen still tells whether an account exists; that is not covered yet.
+- A real user is counted by user ID, so the username and the email address share the count. Unknown values are counted by a hash of the lowercased input.
+- Failures come from `wp_login_failed`, so every path through `wp_authenticate()` counts: login forms, `wp_signon()`, and XML-RPC.
+- While locked, application passwords are refused before they are checked (`wp_is_application_passwords_available_for_user`), so right and wrong ones get the same error. Application password failures are not counted: they are random and long, so credential stuffing does not apply.
+- A successful login (`wp_login`) clears the count.
+- Records are site transients (network-wide) named `pubpla_gatekeeper_lockout_u{ID}` or `pubpla_gatekeeper_lockout_n{hash}`. If a persistent object cache evicts one, the count starts over, so the lockout fails open. Concurrent failures may be counted as one.
+- Actions: `pubpla_gatekeeper_lockout_started` (user ID or 0, the username tried, the record) and `pubpla_gatekeeper_lockout_cleared` (user ID or 0, the key).
+
+The email unlock link (5-B) and the alert for a site-wide rise in failures (5-C) are not built yet. Until then, unlock with `npm run cli pubpla-gatekeeper unlock <user>`.
 
 ## Multisite
 

@@ -74,11 +74,12 @@ class TestLoginGate extends WP_UnitTestCase {
 	 * With a wrong password, core's error is returned, so the lock is not revealed.
 	 */
 	public function test_wrong_password_does_not_reveal_lock() {
-		$user = $this->user();
+		$user     = $this->user();
+		$unlocked = wp_authenticate( 'gate-user', 'wrong-password' );
 		PubPla_Gatekeeper_User_State::lock( $user->ID );
 		$result = wp_authenticate( 'gate-user', 'wrong-password' );
 		$this->assertWPError( $result );
-		$this->assertSame( 'incorrect_password', $result->get_error_code() );
+		$this->assertEquals( $unlocked, $result );
 	}
 
 	/**
