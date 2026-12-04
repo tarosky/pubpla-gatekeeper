@@ -35,6 +35,14 @@ class PubPla_Gatekeeper {
 	 * コンストラクタ
 	 */
 	private function __construct() {
+		$this->load_dependencies();
+
+		// ユーザーの状態と、ロック中のユーザーを止める関門（設定に関係なく常に有効）。
+		// ほかのプラグインが init より前に現在のユーザーを確定させても（determine_current_user）
+		// 関門が効くように、読み込んだ時点で登録する。
+		PubPla_Gatekeeper_User_State::register();
+		PubPla_Gatekeeper_Login_Gate::register();
+
 		add_action( 'init', array( $this, 'init' ) );
 	}
 
@@ -42,9 +50,6 @@ class PubPla_Gatekeeper {
 	 * プラグインの初期化
 	 */
 	public function init() {
-		// 依存ファイルの読み込み
-		$this->load_dependencies();
-
 		// REST APIの初期化
 		new PubPla_Gatekeeper_Rest_Post_Password();
 
@@ -66,6 +71,8 @@ class PubPla_Gatekeeper {
 	private function load_dependencies() {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-settings.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-tier.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-user-state.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-gate.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}
