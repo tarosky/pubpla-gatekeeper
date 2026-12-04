@@ -42,6 +42,9 @@ class PubPla_Gatekeeper {
 		// 関門が効くように、読み込んだ時点で登録する。
 		PubPla_Gatekeeper_User_State::register();
 		PubPla_Gatekeeper_Login_Gate::register();
+		// アカウント単位のログインロック。有効かどうかはフックの中で確かめる。
+		PubPla_Gatekeeper_Lockout::register();
+		PubPla_Gatekeeper_Login_Errors::register();
 
 		add_action( 'init', array( $this, 'init' ) );
 	}
@@ -73,6 +76,8 @@ class PubPla_Gatekeeper {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-tier.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-user-state.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-gate.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-lockout.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-errors.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}
