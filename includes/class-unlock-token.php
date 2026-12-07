@@ -78,13 +78,18 @@ class PubPla_Gatekeeper_Unlock_Token {
 	 * トークンが正しければ消費する
 	 *
 	 * 正しくないトークンでは消さない（他人が適当な値を送って、本人のトークンを無効にできないように）。
+	 * 照合した値と一致する行だけを消し、消せたリクエストだけが成功する。同じリンクの POST が
+	 * 重なっても1回しか通らず、その間に発行された次のトークンを消すこともない。
 	 *
 	 * @param int    $user_id ユーザー ID
 	 * @param string $token   トークン
 	 * @return bool 正しくて、消費できたか
 	 */
 	public static function consume( $user_id, $token ) {
-		return self::verify( $user_id, $token ) && self::delete( $user_id );
+		if ( ! self::verify( $user_id, $token ) ) {
+			return false;
+		}
+		return delete_user_meta( $user_id, self::META, get_user_meta( $user_id, self::META, true ) );
 	}
 
 	/**

@@ -47,6 +47,7 @@ class PubPla_Gatekeeper_Unlock_Email {
 		add_action( 'wp_login_failed', array( __CLASS__, 'maybe_send' ), 20 );
 		add_filter( 'pubpla_gatekeeper_lockout_bypass', array( __CLASS__, 'bypass' ), 10, 2 );
 		add_action( 'pubpla_gatekeeper_lockout_cleared', array( __CLASS__, 'lockout_cleared' ) );
+		add_filter( 'authenticate', array( __CLASS__, 'authenticate' ), PubPla_Gatekeeper_Lockout::PRIORITY + 5, 2 );
 		add_action( 'login_form_' . self::ACTION, array( __CLASS__, 'render_form' ) );
 	}
 
@@ -104,6 +105,11 @@ class PubPla_Gatekeeper_Unlock_Email {
 	public static function send( $user_id ) {
 		$user = get_userdata( $user_id );
 		if ( ! $user || ! is_email( $user->user_email ) ) {
+			return false;
+		}
+		// 同じアカウントへの失敗が重なると、どれもキューに入れた時点ではトークンがない。
+		// 送る直前にもう一度確かめて、重複を減らす（完全には防げない）。
+		if ( PubPla_Gatekeeper_Unlock_Token::exists( $user->ID ) ) {
 			return false;
 		}
 		$token = PubPla_Gatekeeper_Unlock_Token::issue( $user->ID );
@@ -203,6 +209,23 @@ class PubPla_Gatekeeper_Unlock_Email {
 	}
 
 	/**
+	 * パスワードでログインできたら、トークンを消す
+	 *
+	 * ロックの記録が期限切れで残っていなくても消す（lockout_cleared は起きない）。残っていると、
+	 * 次にロックされたときにメールが送られない。
+	 *
+	 * @param WP_User|WP_Error|null $user     ここまでの判定
+	 * @param string                $username ユーザー名かメールアドレス
+	 * @return WP_User|WP_Error|null
+	 */
+	public static function authenticate( $user, $username ) {
+		if ( $user instanceof WP_User && '' !== trim( (string) $username ) && PubPla_Gatekeeper_Lockout::enabled() ) {
+			PubPla_Gatekeeper_Unlock_Token::delete( $user->ID );
+		}
+		return $user;
+	}
+
+	/**
 	 * ロックが解けたら、トークンも消す
 	 *
 	 * 残っていると、次に攻撃されたときにメールが送られない。
@@ -226,7 +249,18 @@ class PubPla_Gatekeeper_Unlock_Email {
 		$user = $user_id ? get_userdata( $user_id ) : false;
 
 		nocache_headers();
+		// URL にトークンがあるので、Referer に載せない。コアは login_header() の中で
+		// strict-origin-when-cross-origin の meta を登録し、同じオリジンには URL を送ってしまう。
+		// 登録はこのあとなので、login_head の中で外す。
 		header( 'Referrer-Policy: no-referrer' );
+		add_action(
+			'login_head',
+			function () {
+				remove_action( 'login_head', 'wp_strict_cross_origin_referrer' );
+				echo '<meta name="referrer" content="no-referrer" />' . "\n";
+			},
+			1
+		);
 		if ( ! $user || ! PubPla_Gatekeeper_Lockout::enabled() || ! PubPla_Gatekeeper_Unlock_Token::verify( $user->ID, $token ) ) {
 			login_header(
 				__( 'Log In', 'pubpla-gatekeeper' ),

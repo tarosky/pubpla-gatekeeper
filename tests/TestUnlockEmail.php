@@ -267,6 +267,41 @@ class TestUnlockEmail extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A login with a password deletes the token even after the lockout record has expired.
+	 */
+	public function test_login_deletes_token_after_record_expires() {
+		$user = $this->user();
+		$this->lock_out( 'unlock-user' );
+		delete_site_transient( PubPla_Gatekeeper_Lockout::user_key( $user->ID ) );
+		$this->assertInstanceOf( WP_User::class, wp_authenticate( 'unlock-user', 'correct-password' ) );
+		$this->assertFalse( PubPla_Gatekeeper_Unlock_Token::exists( $user->ID ) );
+	}
+
+	/**
+	 * Consuming deletes only the token that was verified, so a token issued in between survives.
+	 */
+	public function test_consume_keeps_newer_token() {
+		$user  = $this->user();
+		$old   = PubPla_Gatekeeper_Unlock_Token::issue( $user->ID );
+		$newer = null;
+		// Another request issues a new token between the check and the delete.
+		add_filter(
+			'delete_user_metadata',
+			function ( $check, $object_id ) use ( &$newer ) {
+				if ( null === $newer ) {
+					$newer = PubPla_Gatekeeper_Unlock_Token::issue( $object_id );
+				}
+				return $check;
+			},
+			10,
+			2
+		);
+		$this->assertFalse( PubPla_Gatekeeper_Unlock_Token::consume( $user->ID, $old ) );
+		remove_all_filters( 'delete_user_metadata' );
+		$this->assertTrue( PubPla_Gatekeeper_Unlock_Token::verify( $user->ID, $newer ) );
+	}
+
+	/**
 	 * When the mail fails, the token is deleted, so the next failure tries again.
 	 */
 	public function test_failed_mail_deletes_token() {
