@@ -234,7 +234,7 @@ npm run cli pubpla-gatekeeper unlock admin   # also clears the login lockout
 | Right password | "locked" message | not checked; the same error as a wrong password |
 | Unknown usernames | not applicable | counted and locked the same way |
 
-- After 5 failures (`pubpla_gatekeeper_lockout_threshold`), every login for the account fails with `pubpla_gatekeeper_lockout`. Failures while locked extend the lockout (`pubpla_gatekeeper_lockout_duration`, 15 minutes from the last failure).
+- After 10 failures (`pubpla_gatekeeper_lockout_threshold`), every login for the account fails with `pubpla_gatekeeper_lockout`. Failures while locked extend the lockout (`pubpla_gatekeeper_lockout_duration`, 15 minutes from the last failure).
 - While locked, the password is not checked at all (`wp_authenticate_user`, which core calls just before the check). Checking it would leak whether it is right through side effects: since WordPress 6.8, a right password with an old hash is rehashed, which takes time and clears password reset keys.
 - The threshold is the same for everyone. A threshold per tier would reveal which usernames exist, because unknown usernames would lock at a different count. Protect strong accounts with other means, such as enforcing 2FA (#8).
 - Unknown usernames are counted and locked like real ones. `PubPla_Gatekeeper_Login_Errors` makes the rest look the same:

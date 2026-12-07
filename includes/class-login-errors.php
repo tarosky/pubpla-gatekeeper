@@ -115,9 +115,9 @@ class PubPla_Gatekeeper_Login_Errors {
 			self::ERROR_INVALID,
 			sprintf(
 				'%s <a href="%s">%s</a>',
-				esc_html__( 'ユーザー名、メールアドレス、またはパスワードが正しくありません。', 'pubpla-gatekeeper' ),
+				esc_html__( 'The username, email address, or password is incorrect.', 'pubpla-gatekeeper' ),
 				esc_url( wp_lostpassword_url() ),
-				esc_html__( 'パスワードをお忘れですか？', 'pubpla-gatekeeper' )
+				esc_html__( 'Lost your password?', 'pubpla-gatekeeper' )
 			)
 		);
 	}

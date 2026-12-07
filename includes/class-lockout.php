@@ -8,7 +8,7 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * 失敗をアカウント単位で数え、閾値を超えたらログインを止める（#5）
+ * 失敗をアカウント単位で数え、閾値に達したらログインを止める（#5）
  *
  * リスト型攻撃は送信元 IP を分散させるので、IP ではなくアカウントで数える。
  *
@@ -99,7 +99,7 @@ class PubPla_Gatekeeper_Lockout {
 		 *
 		 * @param int $threshold 回数
 		 */
-		return max( 1, (int) apply_filters( 'pubpla_gatekeeper_lockout_threshold', 5 ) );
+		return max( 1, (int) apply_filters( 'pubpla_gatekeeper_lockout_threshold', 10 ) );
 	}
 
 	/**
@@ -363,12 +363,20 @@ class PubPla_Gatekeeper_Lockout {
 	 * @return WP_Error
 	 */
 	public static function locked_error() {
+		$minutes = max( 1, (int) ceil( self::duration() / MINUTE_IN_SECONDS ) );
 		return new WP_Error(
 			self::ERROR_LOCKED,
-			sprintf(
-				/* translators: %d: minutes */
-				esc_html__( 'ログインの失敗が続いたため、このアカウントへのログインを一時的に止めています。%d 分ほどしてから、もう一度お試しください。', 'pubpla-gatekeeper' ),
-				(int) ceil( self::duration() / MINUTE_IN_SECONDS )
+			esc_html(
+				sprintf(
+					/* translators: %d: minutes until the account can log in again */
+					_n(
+						'Too many failed login attempts. Logins to this account are paused for now. Please try again in %d minute.',
+						'Too many failed login attempts. Logins to this account are paused for now. Please try again in %d minutes.',
+						$minutes,
+						'pubpla-gatekeeper'
+					),
+					$minutes
+				)
 			)
 		);
 	}
