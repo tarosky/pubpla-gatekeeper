@@ -62,6 +62,13 @@ class PubPla_Gatekeeper_Lockout {
 	private static $refused_app_password = false;
 
 	/**
+	 * このリクエストで、ロック中でも照合を許したユーザーの ID（ロック解除メールのトークン）
+	 *
+	 * @var int
+	 */
+	private static $bypassed_user = 0;
+
+	/**
 	 * フックを登録する
 	 *
 	 * 機能の有効・無効は各フックの中で確かめる（設定を読む前に登録するため）。
@@ -272,10 +279,23 @@ class PubPla_Gatekeeper_Lockout {
 	 * @return WP_User|WP_Error
 	 */
 	public static function before_password_check( $user ) {
-		if ( $user instanceof WP_User && self::enabled() && self::is_locked_out( self::user_key( $user->ID ) ) ) {
-			return self::locked_error();
+		self::$bypassed_user = 0;
+		if ( ! $user instanceof WP_User || ! self::enabled() || ! self::is_locked_out( self::user_key( $user->ID ) ) ) {
+			return $user;
 		}
-		return $user;
+		/**
+		 * ロック中でも、このユーザーのパスワードを照合させるか
+		 *
+		 * ロック解除メールのトークンが使う。true を返したら、その照合の結果がそのまま使われる。
+		 *
+		 * @param bool    $bypass 照合させるか
+		 * @param WP_User $user   ユーザー
+		 */
+		if ( true === apply_filters( 'pubpla_gatekeeper_lockout_bypass', false, $user ) ) {
+			self::$bypassed_user = (int) $user->ID;
+			return $user;
+		}
+		return self::locked_error();
 	}
 
 	/**
@@ -294,7 +314,8 @@ class PubPla_Gatekeeper_Lockout {
 		if ( ! self::enabled() || '' === trim( (string) $username ) ) {
 			return $user;
 		}
-		if ( self::is_identifier_locked_out( $username ) ) {
+		$bypassed = $user instanceof WP_User && self::$bypassed_user && (int) $user->ID === self::$bypassed_user;
+		if ( ! $bypassed && self::is_identifier_locked_out( $username ) ) {
 			return self::locked_error();
 		}
 		if ( $user instanceof WP_User ) {
@@ -364,21 +385,19 @@ class PubPla_Gatekeeper_Lockout {
 	 */
 	public static function locked_error() {
 		$minutes = max( 1, (int) ceil( self::duration() / MINUTE_IN_SECONDS ) );
-		return new WP_Error(
-			self::ERROR_LOCKED,
-			esc_html(
-				sprintf(
-					/* translators: %d: minutes until the account can log in again */
-					_n(
-						'Too many failed login attempts. Logins to this account are paused for now. Please try again in %d minute.',
-						'Too many failed login attempts. Logins to this account are paused for now. Please try again in %d minutes.',
-						$minutes,
-						'pubpla-gatekeeper'
-					),
-					$minutes
-				)
-			)
+		$message = sprintf(
+			/* translators: %d: minutes until the account can log in again */
+			_n(
+				'Too many failed login attempts. Logins to this account are paused for now. Please try again in %d minute.',
+				'Too many failed login attempts. Logins to this account are paused for now. Please try again in %d minutes.',
+				$minutes,
+				'pubpla-gatekeeper'
+			),
+			$minutes
 		);
+		// 存在しないユーザー名でも同じ文面にする。実際にメールが届くのは、実在するアカウントだけ。
+		$message .= ' ' . __( 'If this is your account, check your email for a link to log in.', 'pubpla-gatekeeper' );
+		return new WP_Error( self::ERROR_LOCKED, esc_html( $message ) );
 	}
 
 	/**
@@ -421,7 +440,7 @@ class PubPla_Gatekeeper_Lockout {
 	 * @param string $key 記録のキー
 	 * @return int 存在しないユーザー名のときは 0
 	 */
-	private static function user_of( $key ) {
+	public static function user_of( $key ) {
 		$prefix = self::PREFIX . 'u';
 		if ( 0 === strpos( $key, $prefix ) ) {
 			return (int) substr( $key, strlen( $prefix ) );
