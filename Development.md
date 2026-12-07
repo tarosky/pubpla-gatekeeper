@@ -102,6 +102,8 @@ pubpla-gatekeeper/
 │   ├── class-login-gate.php                    # Rejects locked users at authenticate
 │   ├── class-lockout.php                       # Locks accounts after failed logins (#5)
 │   ├── class-login-errors.php                  # Same login errors for unknown and real users (#5)
+│   ├── class-unlock-token.php                  # One-time tokens for the unlock email (#5)
+│   ├── class-unlock-email.php                  # Sends the unlock email and shows its login form (#5)
 │   ├── class-command.php                       # WP-CLI commands
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
@@ -216,7 +218,7 @@ Every change fires an action, so it can be sent to an audit log: `pubpla_gatekee
 - Application passwords are checked without `authenticate` on API requests, so locked users are also refused on `wp_authenticate_application_password_errors`. That hook runs after the application password matched, so a wrong password still gets core's `incorrect_password`.
 - The plugin registers these hooks when its file is loaded, not on `init`, because other plugins may determine the current user (and authenticate an application password) before `init`.
 
-The gate is always on, whatever the feature settings: a lock written by a feature stays effective after the feature is turned off. Until the email unlock exists, unlock with WP-CLI:
+The gate is always on, whatever the feature settings: a lock written by a feature stays effective after the feature is turned off. Unlock it with WP-CLI. The [unlock email](#unlock-email) is only for the login lockout:
 
 ```bash
 npm run cli pubpla-gatekeeper state admin    # lock, lockout, password_change, demoted_from (current site)
@@ -248,8 +250,23 @@ npm run cli pubpla-gatekeeper unlock admin   # also clears the login lockout
 - A login with a password clears the count, including XML-RPC. A sign-in with only a cookie does not.
 - Records are site transients (network-wide) named `pubpla_gatekeeper_lockout_u{ID}` or `pubpla_gatekeeper_lockout_n{hash}`. If a persistent object cache evicts one, the count starts over, so the lockout fails open. Concurrent failures may be counted as one.
 - Actions: `pubpla_gatekeeper_lockout_started` (user ID or 0, the username tried, the record) and `pubpla_gatekeeper_lockout_cleared` (user ID or 0, the key).
+- Administrators can unlock with `npm run cli pubpla-gatekeeper unlock <user>`.
 
-The email unlock link (5-B) and the alert for a site-wide rise in failures (5-C) are not built yet. Until then, unlock with `npm run cli pubpla-gatekeeper unlock <user>`.
+The alert for a site-wide rise in failures (5-C) is not built yet.
+
+### Unlock email
+
+`PubPla_Gatekeeper_Unlock_Email` mails the owner of a locked account a link that lets them log in while the account stays locked for everyone else. There is no button to request it, so the feature adds no way to flood a mailbox:
+
+- A failure on a locked account sends the mail if the user has no valid token. While a token is valid (1 hour, `pubpla_gatekeeper_unlock_token_ttl`), no more mail is sent, however long the attack goes on. A failed send deletes the token, so the next failure tries again.
+- The lockout message says "If this is your account, check your email" for every locked username, including unknown ones, which never get mail.
+- The mail is sent after the response (`shutdown`, after `fastcgi_finish_request()` or `litespeed_finish_request()`), because only real accounts get mail and the time to send it would reveal them. Without either function (for example, Apache with mod_php), the mail is sent before the response ends, and the timing difference stays.
+- The link (`wp-login.php?action=pubpla-gatekeeper-unlock&user=ID&token=...`) only opens a login form with the username and the token in a hidden field (`pubpla_gatekeeper_unlock_token`). Opening it does not use up the token, so mail gateways that open links do no harm. The token is not passed as `key`, because `wp-login.php` treats `?key=` as a password reset.
+- The form posts to core's `wp-login.php`. While locked, a valid token lets the password be checked (`pubpla_gatekeeper_lockout_bypass`). The token is used up before the check, so it works once, whether the password is right or wrong. A wrong password counts as a failure, which sends a new mail.
+- A successful login clears the count. Clearing the count (a login, or WP-CLI) also deletes the token, so the next attack sends a mail again.
+- Tokens are stored as SHA-256 hashes with an expiry in the `_pubpla_gatekeeper_unlock_token` user meta (network-wide), one per user. A wrong token does not delete the right one.
+- XML-RPC and application passwords cannot carry a token, so they keep failing while locked.
+- The mail can be changed with `pubpla_gatekeeper_unlock_email` (`to`, `subject`, `message`, `headers`; the user; the link).
 
 ## Multisite
 
