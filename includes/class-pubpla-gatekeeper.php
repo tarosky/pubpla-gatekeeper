@@ -48,6 +48,8 @@ class PubPla_Gatekeeper {
 		PubPla_Gatekeeper_Unlock_Email::register();
 		PubPla_Gatekeeper_Lockout_Alert::register();
 		PubPla_Gatekeeper_Lost_Password::register();
+		// 2FA の強制。Two Factor プラグインが動いているかはフックの中で確かめる。
+		PubPla_Gatekeeper_Two_Factor::register();
 
 		add_action( 'init', array( $this, 'init' ) );
 	}
@@ -101,6 +103,7 @@ class PubPla_Gatekeeper {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rate-counter.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-lockout-alert.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-lost-password.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-two-factor.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}

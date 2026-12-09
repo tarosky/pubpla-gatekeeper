@@ -37,6 +37,8 @@ class PubPla_Gatekeeper_Settings {
 			'post_password' => true,
 			// 失敗をアカウント単位で数えてロックし、ログインのエラーを1種類にまとめる（#5）。
 			'lockout'       => true,
+			// 権限の強いユーザーに 2FA を強制する（#8。Two Factor プラグインが必要）。
+			'two_factor'    => true,
 		);
 	}
 

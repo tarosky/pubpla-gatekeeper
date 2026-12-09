@@ -107,6 +107,7 @@ pubpla-gatekeeper/
 │   ├── class-rate-counter.php                  # Site-wide counts over the last hour (#5)
 │   ├── class-lockout-alert.php                 # Notifies the administrator of many failures (#5)
 │   ├── class-lost-password.php                 # Same lost password response for every username (#24)
+│   ├── class-two-factor.php                    # Requires 2FA for privileged users (#8)
 │   ├── class-command.php                       # WP-CLI commands
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
@@ -131,6 +132,7 @@ Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` i
 |---|---|---|
 | Post password form via REST (Basic authentication compatibility) | `post_password` | On |
 | [Login lockout](#login-lockout) per account, and the same answers for unknown and real accounts (login errors, [lost password](#lost-password)) | `lockout` | On |
+| [Two-factor authentication](#two-factor-authentication) required for privileged users (needs the Two Factor plugin) | `two_factor` | On |
 
 Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
 
@@ -241,7 +243,7 @@ npm run cli pubpla-gatekeeper unlock admin   # also clears the login lockout
 
 - After 10 failures (`pubpla_gatekeeper_lockout_threshold`), every login for the account fails with `pubpla_gatekeeper_lockout`. Failures while locked extend the lockout (`pubpla_gatekeeper_lockout_duration`, 15 minutes from the last failure).
 - While locked, the password is not checked at all (`wp_authenticate_user`, which core calls just before the check). Checking it would leak whether it is right through side effects: since WordPress 6.8, a right password with an old hash is rehashed, which takes time and clears password reset keys.
-- The threshold is the same for everyone. A threshold per tier would reveal which usernames exist, because unknown usernames would lock at a different count. Protect strong accounts with other means, such as enforcing 2FA (#8).
+- The threshold is the same for everyone. A threshold per tier would reveal which usernames exist, because unknown usernames would lock at a different count. Protect strong accounts with other means: [two-factor authentication](#two-factor-authentication).
 - Unknown usernames are counted and locked like real ones. `PubPla_Gatekeeper_Login_Errors` makes the rest look the same:
   - `invalid_username`, `invalid_email`, and `incorrect_password` become one error, `pubpla_gatekeeper_invalid_credentials`.
   - For unknown usernames, a dummy hash (`pubpla_gatekeeper_dummy_hash` site option, made by `wp_hash_password()`) is checked, so the response takes as long as for a real user.
@@ -306,6 +308,28 @@ Other ways to learn which accounts exist are left to other plugins, so this one 
 
 - Author archives (`?author=1`) and the REST API users endpoint (`/wp/v2/users`): [Hide Author Archive](https://wordpress.org/plugins/hide-author-archive/).
 - The registration form must say that a username is taken, so checking one name at a time cannot be prevented. Checking many by machine, and making the lost password form send many mails to other people's addresses, are for a CAPTCHA (Turnstile, for example) or a rate limit.
+
+## Two-factor authentication
+
+`PubPla_Gatekeeper_Two_Factor` requires two-factor authentication for users at T2 (editors) and above (#8). The [Two Factor](https://wordpress.org/plugins/two-factor/) plugin (0.14 or later) does the authentication; this plugin only enforces it.
+
+- Users at or above the tier who have no usable method get Two Factor's **email codes** (`two_factor_enabled_providers_for_user`). A method that is enabled but cannot be used, such as backup codes that are all used up, does not count. A password alone does not log them in; the code goes to the account's email address. They can add an authenticator app or a passkey from their profile, and that becomes the primary method. Nothing is saved, so a user whose role drops below the tier is no longer required. However, the profile screen shows email codes as checked, so if the user saves their profile, Two Factor stores that choice and email codes stay on until the user turns them off.
+- Letting users without two-factor in to set it up is not done: whoever has the stolen password could register their own device first and take over the account.
+- The tier can be changed with `pubpla_gatekeeper_two_factor_min_tier` (0-4, default 2). There is no per-user exemption.
+- Sessions that did not pass two-factor authentication (logins from before the feature was turned on, for example) are sent to Two Factor's re-authentication (`wp-login.php?action=revalidate_2fa`) on admin screens, and refused on admin Ajax (403) and on REST requests authenticated by cookie (401, `pubpla_gatekeeper_two_factor_required`). Without this, such sessions would last up to 14 days.
+- For required users, exemptions that other code adds through Two Factor's filters do not apply: `two_factor_is_required_for_user` returning false (trusted networks, for example), and `two_factor_user_api_login_enable` allowing the normal password over XML-RPC. Two Factor refuses password logins over the API for users with two-factor; application passwords still work, and restricting them by tier is #9.
+- If Two Factor is not active (or older than 0.14), or its email provider is turned off (`two_factor_providers`, or Two Factor's own settings on a single site), nothing is enforced and administrators see a warning.
+- On multisite, a subsite that turns off email codes in Two Factor's settings (0.16 or later) cannot drop two-factor for required users: the email provider is added back for them (`two_factor_providers_for_user`). Users and logins are shared by the network, so one site's setting must not open the others. Two Factor is not network-only, though: on sites where it is not active, nothing can be enforced. Network administrators see a warning until Two Factor is network-activated.
+
+**Mail must work.** Turning this on where the site cannot send mail locks every editor and administrator out who has not set up another method. Check that the site sends mail before you turn it on. This is on purpose: falling back to password-only when mail fails would let an attacker skip two-factor by breaking mail delivery.
+
+Recovery:
+
+- A user who lost their device uses Two Factor's backup codes, if they generated them.
+- Otherwise an administrator resets their methods: `wp two-factor disable <user>` (Two Factor 0.17 or later; for older versions, `wp user meta delete <user> _two_factor_enabled_providers`). The user is back on email codes, so this does not open the account to a password alone.
+- If nobody can log in (mail is broken), turn the feature off with WP-CLI: `wp site option update pubpla_gatekeeper_features '{"two_factor":false}' --format=json` (on single sites, `wp option update ...`), or define `PUBPLA_GATEKEEPER_FEATURE_TWO_FACTOR` as `false` in `wp-config.php`.
+
+Tests use Two Factor installed by Composer from [WordPress Packagist](https://wpackagist.org/) (`vendor/wpackagist-plugin/two-factor`). `tests/bootstrap.php` loads it only on WordPress versions it supports, and `tests/TestTwoFactor.php` is skipped otherwise (for example, on WordPress 6.6 in CI). The development environment does not include Two Factor yet, because without a mail catcher (#28) nobody could log in.
 
 ## Multisite
 
