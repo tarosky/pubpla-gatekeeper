@@ -395,8 +395,10 @@ class PubPla_Gatekeeper_Lockout {
 			),
 			$minutes
 		);
-		// 存在しないユーザー名でも同じ文面にする。実際にメールが届くのは、実在するアカウントだけ。
-		$message .= ' ' . __( 'If this is your account, check your email for a link to log in.', 'pubpla-gatekeeper' );
+		// 存在しないユーザー名でも、メールの上限（PubPla_Gatekeeper_Unlock_Email::paused()）に
+		// 達していても、同じ文面にする。上限に達するかどうかは実在するアカウントへの送信だけで
+		// 決まるので、文面を切り替えると、それを手がかりにアカウントの存在を調べられる。
+		$message .= ' ' . __( 'If this is your account, check your email for a link to log in. If no email arrives, wait until then or contact the site administrator.', 'pubpla-gatekeeper' );
 		return new WP_Error( self::ERROR_LOCKED, esc_html( $message ) );
 	}
 

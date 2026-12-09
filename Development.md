@@ -104,6 +104,8 @@ pubpla-gatekeeper/
 │   ├── class-login-errors.php                  # Same login errors for unknown and real users (#5)
 │   ├── class-unlock-token.php                  # One-time tokens for the unlock email (#5)
 │   ├── class-unlock-email.php                  # Sends the unlock email and shows its login form (#5)
+│   ├── class-rate-counter.php                  # Site-wide counts over the last hour (#5)
+│   ├── class-lockout-alert.php                 # Notifies the administrator of many failures (#5)
 │   ├── class-command.php                       # WP-CLI commands
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
@@ -252,14 +254,14 @@ npm run cli pubpla-gatekeeper unlock admin   # also clears the login lockout
 - Actions: `pubpla_gatekeeper_lockout_started` (user ID or 0, the username tried, the record) and `pubpla_gatekeeper_lockout_cleared` (user ID or 0, the key).
 - Administrators can unlock with `npm run cli pubpla-gatekeeper unlock <user>`.
 
-The alert for a site-wide rise in failures (5-C) is not built yet.
+See also [Site-wide alert](#site-wide-alert) for attacks on many accounts.
 
 ### Unlock email
 
 `PubPla_Gatekeeper_Unlock_Email` mails the owner of a locked account a link that lets them log in while the account stays locked for everyone else. There is no button to request it, so the feature adds no way to flood a mailbox:
 
 - A failure on a locked account sends the mail if the user has no valid token. While a token is valid (1 hour, `pubpla_gatekeeper_unlock_token_ttl`), no more mail is sent, however long the attack goes on. A failed send deletes the token, so the next failure tries again. The token is checked again just before sending, but concurrent failures can still send a few mails; only the last link works.
-- The lockout message says "If this is your account, check your email" for every locked username, including unknown ones, which never get mail.
+- The lockout message says "If this is your account, check your email" for every locked username, including unknown ones, which never get mail, and also while mail is [limited](#unlock-email).
 - The mail is sent after the response (`shutdown`, after `fastcgi_finish_request()` or `litespeed_finish_request()`), because only real accounts get mail and the time to send it would reveal them. Without either function (for example, Apache with mod_php), the mail is sent before the response ends, and the timing difference stays.
 - The link (`wp-login.php?action=pubpla-gatekeeper-unlock&user=ID&token=...`) only opens a login form with the username and the token in a hidden field (`pubpla_gatekeeper_unlock_token`). Opening it does not use up the token, so mail gateways that open links do no harm. The token is not passed as `key`, because `wp-login.php` treats `?key=` as a password reset. The page sends no referrer (it replaces core's `strict-origin-when-cross-origin` meta), so the URL with the token does not leak.
 - The form posts to core's `wp-login.php`. While locked, a valid token lets the password be checked (`pubpla_gatekeeper_lockout_bypass`). The token is used up before the check, so it works once, whether the password is right or wrong. Only the row that matches the verified token is deleted, so concurrent posts of the same link pass only once. A wrong password counts as a failure, which sends a new mail.
@@ -267,6 +269,25 @@ The alert for a site-wide rise in failures (5-C) is not built yet.
 - Tokens are stored as SHA-256 hashes with an expiry in the `_pubpla_gatekeeper_unlock_token` user meta (network-wide), one per user. A wrong token does not delete the right one.
 - XML-RPC and application passwords cannot carry a token, so they keep failing while locked.
 - The mail can be changed with `pubpla_gatekeeper_unlock_email` (`to`, `subject`, `message`, `headers`; the user; the link).
+- At most 20 mails are sent in an hour across the site (`pubpla_gatekeeper_unlock_email_limit`; 0 means no limit). A credential-stuffing attack on thousands of accounts would otherwise send thousands of mails and use up the server's sending limit, which also stops other mail such as order notices. At the limit:
+  - No more unlock mails are sent until fewer than 20 have been sent in the last hour. Every send counts, including failed ones.
+  - The lockout message does not change. It always says to check email, and to wait or contact the site administrator if no email arrives. Only mails to real accounts move the count, so a message that changed at the limit would let an attacker test usernames by locking them just below it.
+  - The administrator gets one notice ([Site-wide alert](#site-wide-alert)).
+  - The cost: an attacker who locks 20 accounts on purpose stops the mail for real users for up to an hour. Their accounts still unlock 15 minutes after the failures stop.
+
+### Site-wide alert
+
+`PubPla_Gatekeeper_Lockout_Alert` mails the administrator (the network's `admin_email`; the site's on single sites):
+
+| Notice | When | Filter |
+|---|---|---|
+| Many failed logins | 100 failed logins across the site in the last hour | `pubpla_gatekeeper_alert_threshold` (0 turns it off) |
+| Unlock emails are paused | the [unlock email](#unlock-email) limit is reached | `pubpla_gatekeeper_unlock_email_limit` |
+
+- Failures are counted separately from the lockout, because password spraying (a few tries on each of many accounts) never locks an account. Unknown usernames count too.
+- Each notice is sent once in 24 hours (`pubpla_gatekeeper_alert_interval`, at least 1 hour), however long the attack goes on. The time is recorded before sending, so a failed send is not retried on every failure. Transients cannot be claimed atomically, so concurrent requests may rarely send the same notice twice.
+- The mail can be changed or cancelled with `pubpla_gatekeeper_alert_email` (`to`, `subject`, `message`, `headers`; the type, `failures` or `unlock_email_paused`; the count). Return an empty `to` to cancel it.
+- Counts use `PubPla_Gatekeeper_Rate_Counter`: 5-minute buckets in one site transient per name (`pubpla_gatekeeper_rate_login_failures`, `pubpla_gatekeeper_rate_unlock_emails`), summed over the last hour. Concurrent requests can lose a count, which is acceptable for an alert. The "Many failed logins" notice is sent during the request, because it depends only on site-wide counts; the "paused" notice is sent after the response with the unlock mails, because only real accounts trigger it.
 
 ## Multisite
 
