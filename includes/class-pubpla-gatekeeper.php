@@ -47,6 +47,7 @@ class PubPla_Gatekeeper {
 		PubPla_Gatekeeper_Login_Errors::register();
 		PubPla_Gatekeeper_Unlock_Email::register();
 		PubPla_Gatekeeper_Lockout_Alert::register();
+		PubPla_Gatekeeper_Lost_Password::register();
 
 		add_action( 'init', array( $this, 'init' ) );
 	}
@@ -71,6 +72,21 @@ class PubPla_Gatekeeper {
 	}
 
 	/**
+	 * 応答をクライアントに返し終える（このあとの処理の時間を応答に乗せない）
+	 *
+	 * 実在するアカウントにだけメールを送るとき、送る時間からアカウントの存在が分からないようにする。
+	 * PHP-FPM（fastcgi_finish_request）と LiteSpeed でだけ効く。Apache の mod_php などでは何もせず、
+	 * 時間の差は残る。
+	 */
+	public static function finish_response() {
+		if ( function_exists( 'fastcgi_finish_request' ) ) {
+			fastcgi_finish_request();
+		} elseif ( function_exists( 'litespeed_finish_request' ) ) {
+			litespeed_finish_request();
+		}
+	}
+
+	/**
 	 * 依存ファイルの読み込み
 	 */
 	private function load_dependencies() {
@@ -84,6 +100,7 @@ class PubPla_Gatekeeper {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-unlock-email.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rate-counter.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-lockout-alert.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-lost-password.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}

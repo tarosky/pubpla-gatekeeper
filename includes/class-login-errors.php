@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit;
  * ユーザー名ではパスワードのハッシュを照合しない（応答が速い）。ロックの挙動を存在しない
  * ユーザー名とそろえても、ここから分かってしまうので、ロックと一緒に有効にする（機能 lockout）。
  *
- * パスワードリセットの画面は、まだ存在を漏らす。
+ * パスワードリセットの画面は PubPla_Gatekeeper_Lost_Password がそろえる。
  */
 class PubPla_Gatekeeper_Login_Errors {
 
