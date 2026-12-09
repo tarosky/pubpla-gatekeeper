@@ -15,5 +15,17 @@
   },
   "lifecycleScripts": {
     "start": "./scripts/setup-auth.sh"
+  },
+  "env": {
+    "development": {
+      "plugins": [
+        ".",
+        "https://downloads.wordpress.org/plugin/two-factor.zip"
+      ],
+      "mappings": {
+        ".htpasswd": ".htpasswd",
+        "wp-content/mu-plugins": "./scripts/mu-plugins"
+      }
+    }
   }
 }

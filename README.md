@@ -59,7 +59,7 @@ Each feature uses these tiers to decide how strictly to act.
 
 **Two-factor enforcement** (planned)
 
-- Requires two-factor authentication for users at or above a configurable tier, using the [Two Factor](https://wordpress.org/plugins/two-factor/) plugin.
+- Requires two-factor authentication for users at or above a configurable tier, using the [Two Factor](https://wordpress.org/plugins/two-factor/) plugin (off by default; turn it on after checking that the site can send mail).
 
 **Application password restrictions** (planned)
 
