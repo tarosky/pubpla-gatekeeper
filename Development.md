@@ -302,6 +302,11 @@ See also [Site-wide alert](#site-wide-alert) for attacks on many accounts.
 - Only the lost password screen of `wp-login.php` is covered (a POST after `login_form_lostpassword`). "Send password reset" on the users screen keeps core's behavior, because the administrator needs to know whether it worked. Other forms (WooCommerce's account page, for example) are not covered.
 - With the `lockout` feature off, core's behavior stays: the login errors tell unknown accounts apart anyway.
 
+Other ways to learn which accounts exist are left to other plugins, so this one stays narrow:
+
+- Author archives (`?author=1`) and the REST API users endpoint (`/wp/v2/users`): [Hide Author Archive](https://wordpress.org/plugins/hide-author-archive/).
+- The registration form must say that a username is taken, so checking one name at a time cannot be prevented. Checking many by machine, and making the lost password form send many mails to other people's addresses, are for a CAPTCHA (Turnstile, for example) or a rate limit.
+
 ## Multisite
 
 The plugin is network-only (`Network: true` in the plugin header). Core turns every activation, from the admin screen, WP-CLI, or the REST API, into network activation.
