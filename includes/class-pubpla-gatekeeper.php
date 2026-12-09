@@ -46,6 +46,7 @@ class PubPla_Gatekeeper {
 		PubPla_Gatekeeper_Lockout::register();
 		PubPla_Gatekeeper_Login_Errors::register();
 		PubPla_Gatekeeper_Unlock_Email::register();
+		PubPla_Gatekeeper_Lockout_Alert::register();
 
 		add_action( 'init', array( $this, 'init' ) );
 	}
@@ -81,6 +82,8 @@ class PubPla_Gatekeeper {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-errors.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-unlock-token.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-unlock-email.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rate-counter.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-lockout-alert.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}

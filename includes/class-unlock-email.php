@@ -19,6 +19,8 @@ defined( 'ABSPATH' ) || exit;
  * - アカウントのロックは解かない。リンクを受け取った人だけがログインできる。
  * - メールは応答を返したあとに送る（fastcgi_finish_request() などが使えるとき）。送るのは
  *   実在するアカウントだけなので、送る時間が応答に乗ると、アカウントの存在が分かる。
+ * - サイト全体で直近1時間に送った数が上限（既定 20）に達したら、個別のメールを止めて、
+ *   管理者に知らせる。多数のアカウントへのリスト型攻撃で、サイトのメール送信を使い切らないため。
  */
 class PubPla_Gatekeeper_Unlock_Email {
 
@@ -33,11 +35,23 @@ class PubPla_Gatekeeper_Unlock_Email {
 	const FIELD = 'pubpla_gatekeeper_unlock_token';
 
 	/**
+	 * 送った数を数える名前（PubPla_Gatekeeper_Rate_Counter）
+	 */
+	const COUNTER = 'unlock_emails';
+
+	/**
 	 * 応答のあとに送るユーザー ID
 	 *
 	 * @var int[]
 	 */
 	private static $queue = array();
+
+	/**
+	 * 応答のあとに、メールを止めたことを管理者に知らせるか
+	 *
+	 * @var bool
+	 */
+	private static $notify_paused = false;
 
 	/**
 	 * フックを登録する
@@ -49,6 +63,30 @@ class PubPla_Gatekeeper_Unlock_Email {
 		add_action( 'pubpla_gatekeeper_lockout_cleared', array( __CLASS__, 'lockout_cleared' ) );
 		add_filter( 'authenticate', array( __CLASS__, 'authenticate' ), PubPla_Gatekeeper_Lockout::PRIORITY + 5, 2 );
 		add_action( 'login_form_' . self::ACTION, array( __CLASS__, 'render_form' ) );
+	}
+
+	/**
+	 * サイト全体で、直近1時間に送ってよいメールの数
+	 *
+	 * @return int 0 なら上限なし
+	 */
+	public static function limit() {
+		/**
+		 * ロック解除メールの上限（サイト全体、直近1時間）
+		 *
+		 * @param int $limit 通数。0 なら上限なし
+		 */
+		return max( 0, (int) apply_filters( 'pubpla_gatekeeper_unlock_email_limit', 20 ) );
+	}
+
+	/**
+	 * 上限に達して、メールを止めているか
+	 *
+	 * @return bool
+	 */
+	public static function paused() {
+		$limit = self::limit();
+		return $limit && PubPla_Gatekeeper_Rate_Counter::count( self::COUNTER ) >= $limit;
 	}
 
 	/**
@@ -68,7 +106,12 @@ class PubPla_Gatekeeper_Unlock_Email {
 			if ( ! $user_id || in_array( $user_id, self::$queue, true ) || PubPla_Gatekeeper_Unlock_Token::exists( $user_id ) ) {
 				continue;
 			}
-			self::$queue[] = $user_id;
+			if ( self::paused() ) {
+				// 知らせるのも応答のあと。実在するアカウントのときだけ起きるので。
+				self::$notify_paused = true;
+			} else {
+				self::$queue[] = $user_id;
+			}
 			if ( ! has_action( 'shutdown', array( __CLASS__, 'send_queued' ) ) ) {
 				add_action( 'shutdown', array( __CLASS__, 'send_queued' ), PHP_INT_MAX );
 			}
@@ -81,7 +124,7 @@ class PubPla_Gatekeeper_Unlock_Email {
 	public static function send_queued() {
 		$queue       = self::$queue;
 		self::$queue = array();
-		if ( ! $queue ) {
+		if ( ! $queue && ! self::$notify_paused ) {
 			return;
 		}
 		if ( function_exists( 'fastcgi_finish_request' ) ) {
@@ -91,6 +134,11 @@ class PubPla_Gatekeeper_Unlock_Email {
 		}
 		foreach ( $queue as $user_id ) {
 			self::send( $user_id );
+		}
+		// send() でも上限に達したら立つ。
+		if ( self::$notify_paused ) {
+			self::$notify_paused = false;
+			PubPla_Gatekeeper_Lockout_Alert::notify( PubPla_Gatekeeper_Lockout_Alert::TYPE_UNLOCK_PAUSED, PubPla_Gatekeeper_Rate_Counter::count( self::COUNTER ) );
 		}
 	}
 
@@ -112,12 +160,23 @@ class PubPla_Gatekeeper_Unlock_Email {
 		if ( PubPla_Gatekeeper_Unlock_Token::exists( $user->ID ) ) {
 			return false;
 		}
+		// キューにたまっている間に上限に達することもある（管理者には send_queued() が知らせる）。
+		if ( self::paused() ) {
+			return false;
+		}
 		$token = PubPla_Gatekeeper_Unlock_Token::issue( $user->ID );
 		if ( false === $token ) {
 			return false;
 		}
 		$email = self::email( $user, self::url( $user->ID, $token ) );
-		$sent  = wp_mail( $email['to'], $email['subject'], $email['message'], $email['headers'] );
+		// 送れなくても数える。メールサーバーに送ろうとした回数を抑えるため。
+		// 上限に達したかは数えた時点で決める。送り終えてから数え直すと、その間に古い枠が
+		// 期間外になって、上限に達したことを見落とす。
+		$count = PubPla_Gatekeeper_Rate_Counter::increment( self::COUNTER );
+		if ( self::limit() && $count >= self::limit() ) {
+			self::$notify_paused = true;
+		}
+		$sent = wp_mail( $email['to'], $email['subject'], $email['message'], $email['headers'] );
 		if ( ! $sent ) {
 			PubPla_Gatekeeper_Unlock_Token::delete( $user->ID );
 		}
