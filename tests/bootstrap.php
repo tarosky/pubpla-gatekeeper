@@ -17,6 +17,15 @@ require_once $_tests_dir . '/includes/functions.php';
  * Manually load the plugin being tested.
  */
 function _manually_load_plugin() {
+	// Two Factor (installed by Composer) for the 2FA tests. It is skipped on WordPress versions it
+	// does not support, and the tests that need it are skipped too.
+	$two_factor = dirname( __DIR__ ) . '/vendor/wpackagist-plugin/two-factor/two-factor.php';
+	if ( file_exists( $two_factor ) ) {
+		$headers = get_file_data( $two_factor, array( 'requires' => 'Requires at least' ) );
+		if ( version_compare( $GLOBALS['wp_version'], $headers['requires'], '>=' ) ) {
+			require $two_factor;
+		}
+	}
 	require dirname( __DIR__ ) . '/pubpla-gatekeeper.php';
 }
 tests_add_filter( 'muplugins_loaded', '_manually_load_plugin' );

@@ -32,14 +32,32 @@
 		"phpstan/phpstan": "^2.1",
 		"szepeviktor/phpstan-wordpress": "^2.0",
 		"php-stubs/wordpress-stubs": "^6.9",
-		"php-stubs/wp-cli-stubs": "^3.0"
+		"php-stubs/wp-cli-stubs": "^3.0",
+		"wpackagist-plugin/two-factor": "^0.17"
 	},
 	"config": {
 		"allow-plugins": {
-			"dealerdirect/phpcodesniffer-composer-installer": true
+			"dealerdirect/phpcodesniffer-composer-installer": true,
+			"composer/installers": true
 		},
 		"platform": {
 			"php": "7.4"
+		}
+	},
+	"repositories": [
+		{
+			"type": "composer",
+			"url": "https://wpackagist.org",
+			"only": [
+				"wpackagist-plugin/*"
+			]
+		}
+	],
+	"extra": {
+		"installer-paths": {
+			"vendor/wpackagist-plugin/{$name}/": [
+				"type:wordpress-plugin"
+			]
 		}
 	}
 }
