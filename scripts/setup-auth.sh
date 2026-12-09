@@ -24,8 +24,9 @@ if [ ! -f ".htpasswd" ]; then
     exit 1
 fi
 
-# wp-envコンテナ名を取得
-WP_CONTAINER=$(docker ps --filter "name=wordpress-1" --format "{{.Names}}" | grep -E "^[a-f0-9]+-wordpress-1$" | head -1)
+# wp-envコンテナ名を取得（このプロジェクトのもの。ほかの wp-env のコンテナを書き換えない）
+WP_ENV_HASH=$(basename "$(npx wp-env install-path 2>/dev/null | tail -1)")
+WP_CONTAINER=$(docker ps --filter "name=^${WP_ENV_HASH}-wordpress-1$" --format "{{.Names}}" | head -1)
 
 if [ -z "$WP_CONTAINER" ]; then
     echo "❌ wp-envコンテナが見つかりません。wp-envが起動していることを確認してください。"

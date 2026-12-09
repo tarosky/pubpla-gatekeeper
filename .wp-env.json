@@ -14,7 +14,7 @@
     ".htpasswd": ".htpasswd"
   },
   "lifecycleScripts": {
-    "start": "./scripts/setup-auth.sh"
+    "afterStart": "./scripts/setup-auth.sh"
   },
   "env": {
     "development": {
