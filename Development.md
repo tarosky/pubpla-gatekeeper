@@ -106,6 +106,7 @@ pubpla-gatekeeper/
 │   ├── class-unlock-email.php                  # Sends the unlock email and shows its login form (#5)
 │   ├── class-rate-counter.php                  # Site-wide counts over the last hour (#5)
 │   ├── class-lockout-alert.php                 # Notifies the administrator of many failures (#5)
+│   ├── class-lost-password.php                 # Same lost password response for every username (#24)
 │   ├── class-command.php                       # WP-CLI commands
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
@@ -129,7 +130,7 @@ Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` i
 | Feature | Key | Default |
 |---|---|---|
 | Post password form via REST (Basic authentication compatibility) | `post_password` | On |
-| [Login lockout](#login-lockout) per account, and one error for wrong usernames and passwords | `lockout` | On |
+| [Login lockout](#login-lockout) per account, and the same answers for unknown and real accounts (login errors, [lost password](#lost-password)) | `lockout` | On |
 
 Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
 
@@ -245,7 +246,7 @@ npm run cli pubpla-gatekeeper unlock admin   # also clears the login lockout
   - `invalid_username`, `invalid_email`, and `incorrect_password` become one error, `pubpla_gatekeeper_invalid_credentials`.
   - For unknown usernames, a dummy hash (`pubpla_gatekeeper_dummy_hash` site option, made by `wp_hash_password()`) is checked, so the response takes as long as for a real user.
   - REST API errors for application passwords become the same error (401), including the refusal while locked, so REST does not reveal a lockout either.
-  - The lost password screen still tells whether an account exists; that is not covered yet.
+  - The [lost password screen](#lost-password) answers the same for every username.
 - A real user is counted by user ID, so the username and the email address share the count. If a username is another user's email address, core tries both users, so both are counted and either lockout blocks the login. Unknown values are counted by a hash of the lowercased input.
 - Failures come from `wp_login_failed`, so every path through `wp_authenticate()` counts: login forms, `wp_signon()`, and XML-RPC. XML-RPC takes application passwords in the same field, so a client that keeps using a revoked application password locks the account; this cannot be told apart from guessing passwords.
 - While locked, application passwords are refused on REST before they are checked (`wp_is_application_passwords_available_for_user`, only while authenticating, so a leaked one can still be revoked from the profile screen). REST failures are not counted: application passwords are random and long, so credential stuffing does not apply.
@@ -288,6 +289,18 @@ See also [Site-wide alert](#site-wide-alert) for attacks on many accounts.
 - Each notice is sent once in 24 hours (`pubpla_gatekeeper_alert_interval`, at least 1 hour), however long the attack goes on. The time is recorded before sending, so a failed send is not retried on every failure. Transients cannot be claimed atomically, so concurrent requests may rarely send the same notice twice.
 - The mail can be changed or cancelled with `pubpla_gatekeeper_alert_email` (`to`, `subject`, `message`, `headers`; the type, `failures` or `unlock_email_paused`; the count). Return an empty `to` to cancel it.
 - Counts use `PubPla_Gatekeeper_Rate_Counter`: 5-minute buckets in one site transient per name (`pubpla_gatekeeper_rate_login_failures`, `pubpla_gatekeeper_rate_unlock_emails`), summed over the last hour. Concurrent requests can lose a count, which is acceptable for an alert. The "Many failed logins" notice is sent during the request, because it depends only on site-wide counts; the "paused" notice is sent after the response with the unlock mails, because only real accounts trigger it.
+
+### Lost password
+
+`PubPla_Gatekeeper_Lost_Password` makes `wp-login.php?action=lostpassword` answer the same whether the account exists or not (#24). Core says "There is no account with that username or email address", which would undo the single login error.
+
+- These errors redirect to `wp-login.php?checkemail=confirm` (or `redirect_to`), the same as a success: `invalid_email`, `invalidcombo` (unknown account), `no_password_reset` (`allow_password_reset` is false), and `retrieve_password_email_failure`. This happens on the `lost_password` action, which core fires with the errors before showing the form. The notices core adds after a failure when the URL has `?error=invalidkey` or `expiredkey` are ignored, because a success redirects before they are added. The redirect uses the raw `redirect_to` exactly as core does on success, so an invalid value fails the same way for every username.
+- Other errors, such as an empty field or a CAPTCHA added on `lostpassword_post`, are still shown, without the ones above.
+- The confirmation says "If there is an account with that username or email address, we sent it an email" instead of core's "Check your email for the confirmation link".
+- The mail is sent after the response, like the [unlock email](#unlock-email). The plugin notes the recipient on `retrieve_password_notification_email`, takes the arguments core passes to `wp_mail()` for that recipient (first on the `wp_mail` filter, so core's defaults are filled in), stops that call on `pre_wp_mail` (core sees a success), and sends the same arguments on `shutdown`. Mail to other recipients in between, such as an audit notice, is sent as usual. The `wp_mail` filter runs again on the real send; a plugin that changes the mail on `wp_mail` sees it twice, the first time without effect. If another plugin's `pre_wp_mail` handled the mail first (sending through an API, for example), it is not sent again.
+- What is left: core still saves the reset key during the request for real accounts (one database write), so a small timing difference stays. Without `fastcgi_finish_request()` or `litespeed_finish_request()`, the mail is sent before the response ends.
+- Only the lost password screen of `wp-login.php` is covered (a POST after `login_form_lostpassword`). "Send password reset" on the users screen keeps core's behavior, because the administrator needs to know whether it worked. Other forms (WooCommerce's account page, for example) are not covered.
+- With the `lockout` feature off, core's behavior stays: the login errors tell unknown accounts apart anyway.
 
 ## Multisite
 

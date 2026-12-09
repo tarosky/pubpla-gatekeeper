@@ -127,11 +127,7 @@ class PubPla_Gatekeeper_Unlock_Email {
 		if ( ! $queue && ! self::$notify_paused ) {
 			return;
 		}
-		if ( function_exists( 'fastcgi_finish_request' ) ) {
-			fastcgi_finish_request();
-		} elseif ( function_exists( 'litespeed_finish_request' ) ) {
-			litespeed_finish_request();
-		}
+		PubPla_Gatekeeper::finish_response();
 		foreach ( $queue as $user_id ) {
 			self::send( $user_id );
 		}
