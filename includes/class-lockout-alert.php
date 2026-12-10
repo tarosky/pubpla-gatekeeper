@@ -86,7 +86,7 @@ class PubPla_Gatekeeper_Lockout_Alert {
 	 * @param WP_Error|null $error    失敗の理由
 	 */
 	public static function record_failure( $username = '', $error = null ) {
-		if ( ! PubPla_Gatekeeper_Lockout::enabled() || PubPla_Gatekeeper_Application_Passwords::is_refusal( $error ) ) {
+		if ( ! PubPla_Gatekeeper_Lockout::enabled() || PubPla_Gatekeeper_Login_Gate::is_refusal( $error ) ) {
 			return;
 		}
 		$count     = PubPla_Gatekeeper_Rate_Counter::increment( self::COUNTER );

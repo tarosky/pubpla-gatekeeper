@@ -47,7 +47,14 @@ class PubPla_Gatekeeper_Login_Gate {
 		if ( ! $user instanceof WP_User ) {
 			return $user;
 		}
-		if ( PubPla_Gatekeeper_User_State::is_locked( $user->ID ) ) {
+		$lock = PubPla_Gatekeeper_User_State::get_lock( $user->ID );
+		if ( $lock && PubPla_Gatekeeper_User_State::DORMANT === $lock['reason'] ) {
+			// 休眠中は、メールのリンクから入れば解ける。機能を止めていても同じ（戻る道を残す）。
+			$user = PubPla_Gatekeeper_Dormant_Users::login( $user );
+			if ( is_wp_error( $user ) ) {
+				return $user;
+			}
+		} elseif ( $lock ) {
 			return new WP_Error(
 				'pubpla_gatekeeper_locked',
 				esc_html__( 'このアカウントはロックされています。サイトの管理者に連絡してください。', 'pubpla-gatekeeper' )
@@ -63,6 +70,20 @@ class PubPla_Gatekeeper_Login_Gate {
 		 * @param string           $password パスワード
 		 */
 		return apply_filters( 'pubpla_gatekeeper_authenticate', $user, $username, $password );
+	}
+
+	/**
+	 * 正しい資格情報を、権限や状態で拒否したエラーか
+	 *
+	 * ログインロックやサイト全体の通知は、これを失敗として数えない。本人やその連携が
+	 * 繰り返しても、アカウントを締め出したり、攻撃と誤報したりしないため。
+	 *
+	 * @param WP_Error|null $error 失敗の理由
+	 * @return bool
+	 */
+	public static function is_refusal( $error ) {
+		return PubPla_Gatekeeper_Application_Passwords::is_refusal( $error )
+			|| ( $error instanceof WP_Error && PubPla_Gatekeeper_Dormant_Users::ERROR_DORMANT === $error->get_error_code() );
 	}
 
 	/**

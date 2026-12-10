@@ -247,13 +247,13 @@ class PubPla_Gatekeeper_User_State {
 	 * （元のロールを上書きしないため）。特権管理者の権限はロールではないので、ここでは外さない。
 	 *
 	 * @param int    $user_id ユーザー ID
-	 * @param string $role    降格先のロール
+	 * @param string $role    降格先のロール。空ならロールなし（サイトには所属したまま）
 	 * @param string $source  降格した機能などの名前（記録用）
 	 * @return bool 降格したか
 	 */
 	public static function demote( $user_id, $role = 'subscriber', $source = '' ) {
 		$user = get_userdata( $user_id );
-		if ( ! $user || self::get_demotion( $user_id ) || ! get_role( $role ) ) {
+		if ( ! $user || self::get_demotion( $user_id ) || ( '' !== $role && ! get_role( $role ) ) ) {
 			return false;
 		}
 		if ( is_multisite() && ! is_user_member_of_blog( $user_id ) ) {
@@ -293,7 +293,8 @@ class PubPla_Gatekeeper_User_State {
 			return false;
 		}
 		delete_user_meta( $user_id, self::demotion_key() );
-		if ( array( $demotion['to'] ) !== array_values( $user->roles ) ) {
+		$expected = '' === $demotion['to'] ? array() : array( $demotion['to'] );
+		if ( array_values( $user->roles ) !== $expected ) {
 			/**
 			 * 降格のあとに管理者がロールを変えていたので、元のロールに戻さず記録だけを消した
 			 *

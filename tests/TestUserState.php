@@ -169,6 +169,17 @@ class TestUserState extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Demote to no role, and restore.
+	 */
+	public function test_demote_to_no_role() {
+		$user_id = self::factory()->user->create( array( 'role' => 'editor' ) );
+		$this->assertTrue( PubPla_Gatekeeper_User_State::demote( $user_id, '' ) );
+		$this->assertSame( array(), get_userdata( $user_id )->roles );
+		$this->assertTrue( PubPla_Gatekeeper_User_State::restore( $user_id ) );
+		$this->assertSame( array( 'editor' ), array_values( get_userdata( $user_id )->roles ) );
+	}
+
+	/**
 	 * If an admin changed the role after the demotion, restoring keeps the admin's choice.
 	 */
 	public function test_restore_respects_manual_change() {

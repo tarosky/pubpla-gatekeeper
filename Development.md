@@ -126,6 +126,9 @@ pubpla-gatekeeper/
 │   ├── class-two-factor.php                    # Requires 2FA for privileged users (#8)
 │   ├── class-application-passwords.php         # Application passwords by tier, integration accounts (#9)
 │   ├── class-application-password-notices.php  # Notices and cleanup of application passwords (#9)
+│   ├── class-dormant-users.php                 # Activity and the dormant user check (#6)
+│   ├── class-dormant-sweep.php                 # Daily warnings, pauses, demotions, and restore (#6)
+│   ├── class-dormant-notices.php               # Warning mail and the administrator's summary (#6)
 │   ├── class-command.php                       # WP-CLI commands
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
@@ -153,6 +156,7 @@ Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` i
 | [Two-factor authentication](#two-factor-authentication) required for privileged users (needs the Two Factor plugin) | `two_factor` | Off |
 | [Application passwords](#application-passwords) refused for privileged users, except integration accounts | `application_passwords` | Off |
 | Application passwords turned off for everyone, including integration accounts | `disable_application_passwords` | Off |
+| [Dormant users](#dormant-users) warned, paused, and demoted | `dormant_users` | Off |
 
 Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
 
@@ -238,12 +242,12 @@ Every change fires an action, so it can be sent to an audit log: `pubpla_gatekee
 
 `PubPla_Gatekeeper_Login_Gate` hooks `authenticate` at priority 100, after core checks the password, so it applies to every login form, XML-RPC, and the REST API:
 
-- Locked users are rejected with `pubpla_gatekeeper_locked`. With a wrong password, the error is the same as for users who are not locked, so the lock is not revealed.
+- Locked users are rejected with `pubpla_gatekeeper_locked`. With a wrong password, the error is the same as for users who are not locked, so the lock is not revealed. [Dormant users](#dormant-users) get `pubpla_gatekeeper_dormant` and a link by email instead.
 - Then the `pubpla_gatekeeper_authenticate` filter lets features reject a login (return a `WP_Error`). Only users who passed the password check are passed to it.
 - Application passwords are checked without `authenticate` on API requests, so locked users are also refused on `wp_authenticate_application_password_errors`. That hook runs after the application password matched, so a wrong password still gets core's `incorrect_password`.
 - The plugin registers these hooks when its file is loaded, not on `init`, because other plugins may determine the current user (and authenticate an application password) before `init`.
 
-The gate is always on, whatever the feature settings: a lock written by a feature stays effective after the feature is turned off. Unlock it with WP-CLI. The [unlock email](#unlock-email) is only for the login lockout:
+The gate is always on, whatever the feature settings: a lock written by a feature stays effective after the feature is turned off. Unlock it with WP-CLI. The [unlock email](#unlock-email) is only for the login lockout and dormant users:
 
 ```bash
 npm run cli pubpla-gatekeeper state admin    # lock, lockout, password_change, demoted_from (current site)
@@ -291,7 +295,7 @@ See also [Site-wide alert](#site-wide-alert) for attacks on many accounts.
 - A login with a password deletes the token, even when the lockout record has already expired. Clearing the count (WP-CLI) also deletes it. Either way, the next attack sends a mail again.
 - Tokens are stored as SHA-256 hashes with an expiry in the `_pubpla_gatekeeper_unlock_token` user meta (network-wide), one per user. A wrong token does not delete the right one.
 - XML-RPC and application passwords cannot carry a token, so they keep failing while locked.
-- The mail can be changed with `pubpla_gatekeeper_unlock_email` (`to`, `subject`, `message`, `headers`; the user; the link).
+- The mail can be changed with `pubpla_gatekeeper_unlock_email` (`to`, `subject`, `message`, `headers`; the user; the link; the type, `lockout` or `dormant`). [Dormant users](#dormant-users) get the same kind of link when they enter the right password.
 - At most 20 mails are sent in an hour across the site (`pubpla_gatekeeper_unlock_email_limit`; 0 means no limit). A credential-stuffing attack on thousands of accounts would otherwise send thousands of mails and use up the server's sending limit, which also stops other mail such as order notices. At the limit:
   - No more unlock mails are sent until fewer than 20 have been sent in the last hour. Every send counts, including failed ones.
   - The lockout message does not change. It always says to check email, and to wait or contact the site administrator if no email arrives. Only mails to real accounts move the count, so a message that changed at the limit would let an attacker test usernames by locking them just below it.
@@ -397,6 +401,48 @@ Which login used an application password is decided per attempt, so a password l
 - Core may get expiration dates for application passwords set when they are created ([#53995](https://core.trac.wordpress.org/ticket/53995)). That is a different thing from deleting unused ones, and both can apply.
 
 Not done yet: limiting which REST routes an application password can reach.
+
+## Dormant users
+
+`PubPla_Gatekeeper_Dormant_Users` pauses accounts at T2 (editors) and above that nobody has used for a long time (#6). Accounts left behind after a project ends are a common way in: nobody notices when they are used.
+
+The feature (`dormant_users`) is **off by default**, so updating the plugin does not pause administrators who have not logged in for a while.
+
+```bash
+npm run cli option update pubpla_gatekeeper_features '{"dormant_users":true}' -- --format=json
+```
+
+| Stage | When (default) | What happens |
+|---|---|---|
+| Warning | 76 days after the last activity | The user gets a mail that says when logins will be paused. |
+| Paused | 90 days after the last activity, and at least 14 days after the warning | Locked as `dormant` (sessions are destroyed). |
+| Demoted | 90 days after the pause | Roles removed on every site, super admin status removed, application passwords deleted. |
+
+- **Activity** is a request with a valid login cookie, written at most once a day (`_pubpla_gatekeeper_last_active` user meta). Two-factor authentication must be finished before the cookie is set, so a password alone does not count. Activity is recorded only while the feature is on, so the count starts from the time the feature was first turned on (`pubpla_gatekeeper_dormant_start` site option), or from the registration date or the last activity if later. XML-RPC logins are not counted (Tarosky's servers block `xmlrpc.php`).
+- **A warning comes first.** A user is paused only 14 days after a warning that came after their last activity, so turning the feature on never pauses anyone at once. The warning is recorded even if the mail fails, so a site that cannot send mail still pauses accounts.
+- **Accounts used through application passwords are not paused or demoted.** If any of the user's application passwords was used within the last 90 days (core's `last_used`), the user is treated as a bot: the administrator is told to move the integration to an [integration account](#integration-accounts), once every 30 days. Pausing it would break the integration (with `application_passwords` off, administrators' application passwords still work). The cost: a stolen application password keeps a human account from going dormant; the `application_passwords` feature is the defense against that.
+- **Integration accounts** and users below the tier are not checked. Integration accounts cannot log in with a password, and their unused application passwords are deleted by the [cleanup](#notices-and-cleanup).
+- **Logging in while paused**: a wrong password gets the usual error, so the pause is not revealed. The right password gets `pubpla_gatekeeper_dormant` ("logins are paused; we sent a link") and a mail with a one-time link, the same as the [unlock email](#unlock-email) (one mail while a link is valid, the same hourly limit, sent after the response). Logging in from the link with the password ends the pause. It is not counted as a failure by the login lockout. This works even after the feature is turned off, so paused users always have a way back. A user who forgot the password resets it first.
+- **The last administrator is not demoted** (on multisite, the last super admin who is not locked; also the network's admin email account and super admins fixed by `$super_admins`, which core cannot demote). The administrator is told instead, once every 30 days. Pausing still applies, because the mail brings them back.
+- Demotion uses `PubPla_Gatekeeper_User_State::demote()` with no role, on every site the user belongs to; the user stays a member. A demoted user who logs in from the link has no role until an administrator restores them.
+
+Filters: `pubpla_gatekeeper_dormant_min_tier` (1-4, default 2), `pubpla_gatekeeper_dormant_days` (90), `pubpla_gatekeeper_dormant_warning_days` (14), `pubpla_gatekeeper_dormant_demote_days` (90; 0 never demotes). These move to the settings screen (#35).
+
+### Daily check and WP-CLI
+
+`PubPla_Gatekeeper_Dormant_Sweep` runs every day on WP-Cron (on multisite, only on the main site of the main network, like the application password cleanup) and mails the administrator one summary: warned, paused, demoted, not demoted, and bots. WP-Cron needs visits, so sites with few visits should run the same check from the server's cron:
+
+```bash
+wp pubpla-gatekeeper dormant check            # warn, pause, and demote; --dry-run only shows what would happen
+wp pubpla-gatekeeper dormant list --format=csv # every account that can become dormant (for access reviews)
+wp pubpla-gatekeeper dormant restore <user>    # unlock, and give back the roles and super admin status this feature removed
+```
+
+`restore` keeps a role an administrator changed after the demotion (`pubpla_gatekeeper_demotion_discarded`). Deleted application passwords cannot be restored. `wp pubpla-gatekeeper unlock <user>` also ends a pause, but does not give roles back.
+
+Mails can be changed or cancelled with `pubpla_gatekeeper_dormant_email` (`to`, `subject`, `message`, `headers`; the type, `warning` or `digest`; the user or the events). The mail sent on login uses `pubpla_gatekeeper_unlock_email`, whose fourth argument is `dormant`. Actions: `pubpla_gatekeeper_user_locked` (reason `dormant`), `pubpla_gatekeeper_user_demoted` (per site), `pubpla_gatekeeper_dormant_user_demoted`.
+
+Users whose tier comes only from the `pubpla_gatekeeper_user_tier` filter (without the capabilities) are not found by the check.
 
 ## Multisite
 

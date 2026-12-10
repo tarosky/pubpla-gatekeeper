@@ -241,7 +241,7 @@ class PubPla_Gatekeeper_Lockout {
 	 * @param WP_Error|null $error    失敗の理由
 	 */
 	public static function record_failure( $username, $error = null ) {
-		if ( ! self::enabled() || PubPla_Gatekeeper_Application_Passwords::is_refusal( $error ) ) {
+		if ( ! self::enabled() || PubPla_Gatekeeper_Login_Gate::is_refusal( $error ) ) {
 			return;
 		}
 		foreach ( self::keys( $username ) as $key ) {
