@@ -41,8 +41,8 @@ class PubPla_Gatekeeper_Settings {
 			// 既定はオフ。メールが送れないサイトで更新しただけで、編集者以上を締め出さないため。
 			'two_factor'                    => false,
 			// 権限の強いユーザー（既定 T2 以上）のアプリケーションパスワードを止める（#9）。
-			// 既定はオン。止まるのは連携で、管理者はログインできるので、止まったことを知らせて直してもらう。
-			'application_passwords'         => true,
+			// 既定はオフ。更新しただけで、編集者や管理者のアカウントでつないでいる連携を止めないため。
+			'application_passwords'         => false,
 			// アプリケーションパスワードをサイト全体で無効にする（#9。連携専用アカウントも含む）。
 			'disable_application_passwords' => false,
 		);

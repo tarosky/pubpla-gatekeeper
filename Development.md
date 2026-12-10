@@ -151,7 +151,7 @@ Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` i
 | Post password form via REST (Basic authentication compatibility) | `post_password` | On |
 | [Login lockout](#login-lockout) per account, and the same answers for unknown and real accounts (login errors, [lost password](#lost-password)) | `lockout` | On |
 | [Two-factor authentication](#two-factor-authentication) required for privileged users (needs the Two Factor plugin) | `two_factor` | Off |
-| [Application passwords](#application-passwords) refused for privileged users, except integration accounts | `application_passwords` | On |
+| [Application passwords](#application-passwords) refused for privileged users, except integration accounts | `application_passwords` | Off |
 | Application passwords turned off for everyone, including integration accounts | `disable_application_passwords` | Off |
 
 Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
@@ -355,7 +355,11 @@ Tests use Two Factor installed by Composer from [WordPress Packagist](https://wp
 
 `PubPla_Gatekeeper_Application_Passwords` refuses application passwords for users above T1 (editors and administrators) (#9). They skip two-factor authentication and the login lockout, and changing the user's password does not revoke them, so one created on a hijacked administrator account stays a back door after the password is reset. Integrations that need a strong role use an **integration account** instead.
 
-The feature (`application_passwords`) is **on by default**, unlike [two-factor authentication](#two-factor-authentication): what stops is an integration, not a person, and administrators can still log in and fix it. Integrations that used an editor's or administrator's application password stop working when the plugin is updated, so the plugin makes sure someone hears about it (see Notices below).
+The feature (`application_passwords`) is **off by default**, so updating the plugin does not stop integrations that use an editor's or administrator's application password. Before turning it on, move those integrations to integration accounts: the notice below lists who still has application passwords only while the feature is on, so check with `wp user application-password list <user>`, or turn it on and fix what the notices report.
+
+```bash
+npm run cli option update pubpla_gatekeeper_features '{"application_passwords":true}' -- --format=json
+```
 
 - **Using** one is refused on `wp_authenticate_application_password_errors`, after the password matched: `pubpla_gatekeeper_application_password_not_allowed` (403, with a message that asks for an integration account). A wrong password still gets the [single login error](#login-lockout), so the tier is not revealed. Core's `wp_is_application_passwords_available_for_user` is not used, because core calls it before the check (any password would reveal the tier), and because it also hides the list on the profile screen, so leftover passwords could not be deleted.
 - **Listing and deleting** stay available, on the profile screen and the REST API.
@@ -388,7 +392,7 @@ Which login used an application password is decided per attempt, so a password l
 | One is created for an integration account | the administrator too | an unexpected one is a sign of a hijacked administrator |
 | Unused ones are deleted | the user | |
 
-- Every day (WP-Cron; on multisite, only on the main site of the main network, because user meta is shared by every network), application passwords not used for 90 days are deleted (`pubpla_gatekeeper_application_password_expire_days`, 0 turns it off). "Used" is core's `last_used`, which core updates at most once a day; one never used counts from when it was created. An integration that runs less often than that needs a longer period.
+- While the feature is on, every day (WP-Cron; on multisite, only on the main site of the main network, because user meta is shared by every network), application passwords not used for 90 days are deleted (`pubpla_gatekeeper_application_password_expire_days`, 0 turns it off). "Used" is core's `last_used`, which core updates at most once a day; one never used counts from when it was created. An integration that runs less often than that needs a longer period.
 - Mails can be changed or cancelled with `pubpla_gatekeeper_application_password_email` (`to`, `subject`, `message`, `headers`; the type, `refused`, `created`, `created_integration`, or `deleted`; the user; the names). An empty `to` cancels it.
 - Core may get expiration dates for application passwords set when they are created ([#53995](https://core.trac.wordpress.org/ticket/53995)). That is a different thing from deleting unused ones, and both can apply.
 

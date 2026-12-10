@@ -17,6 +17,8 @@ class TestApplicationPasswords extends WP_UnitTestCase {
 		parent::set_up();
 		reset_phpmailer_instance();
 		add_filter( 'application_password_is_api_request', '__return_true' );
+		// The feature is off by default.
+		add_filter( 'pubpla_gatekeeper_feature_enabled', array( $this, 'enable_feature' ), 5, 2 );
 		// The test domain (localhost) makes core's default sender invalid.
 		add_filter(
 			'wp_mail_from',
@@ -36,6 +38,27 @@ class TestApplicationPasswords extends WP_UnitTestCase {
 		remove_all_filters( 'pubpla_gatekeeper_application_password_expire_days' );
 		reset_phpmailer_instance();
 		parent::tear_down();
+	}
+
+	/**
+	 * Turn the feature on.
+	 *
+	 * @param bool   $enabled Enabled.
+	 * @param string $feature Feature.
+	 * @return bool
+	 */
+	public function enable_feature( $enabled, $feature ) {
+		return PubPla_Gatekeeper_Application_Passwords::FEATURE === $feature ? true : $enabled;
+	}
+
+	/**
+	 * The feature is off by default, so updating the plugin does not stop integrations.
+	 */
+	public function test_off_by_default() {
+		remove_filter( 'pubpla_gatekeeper_feature_enabled', array( $this, 'enable_feature' ), 5 );
+		$this->assertFalse( PubPla_Gatekeeper_Application_Passwords::enabled() );
+		list( , $password ) = $this->user_with_password( 'administrator', 'app-admin' );
+		$this->assertInstanceOf( WP_User::class, wp_authenticate_application_password( null, 'app-admin', $password ) );
 	}
 
 	/**
