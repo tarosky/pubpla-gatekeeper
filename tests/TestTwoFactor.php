@@ -26,6 +26,8 @@ class TestTwoFactor extends WP_UnitTestCase {
 			$this->markTestSkipped( 'The Two Factor plugin is not loaded (it does not support this WordPress version).' );
 		}
 		$this->saved = array( $_COOKIE, $_SERVER );
+		// The feature is off by default; turn it on for these tests.
+		add_filter( 'pubpla_gatekeeper_feature_enabled', array( $this, 'enable_feature' ), 5, 2 );
 		add_filter(
 			'wp_redirect',
 			function ( $location ) {
@@ -45,6 +47,17 @@ class TestTwoFactor extends WP_UnitTestCase {
 		remove_all_filters( 'pubpla_gatekeeper_two_factor_min_tier' );
 		wp_set_current_user( 0 );
 		parent::tear_down();
+	}
+
+	/**
+	 * Turn the two_factor feature on.
+	 *
+	 * @param bool   $enabled Enabled.
+	 * @param string $feature Feature.
+	 * @return bool
+	 */
+	public function enable_feature( $enabled, $feature ) {
+		return 'two_factor' === $feature ? true : $enabled;
 	}
 
 	/**
@@ -275,6 +288,15 @@ class TestTwoFactor extends WP_UnitTestCase {
 		PubPla_Gatekeeper_Two_Factor::app_password_did_authenticate( $editor );
 		$this->assertTrue( Two_Factor_Core::is_user_api_login_enabled( $editor->ID ) );
 		remove_filter( 'two_factor_user_api_login_enable', '__return_true' );
+	}
+
+	/**
+	 * The feature is off by default.
+	 */
+	public function test_off_by_default() {
+		remove_filter( 'pubpla_gatekeeper_feature_enabled', array( $this, 'enable_feature' ), 5 );
+		$this->assertFalse( PubPla_Gatekeeper_Two_Factor::enabled() );
+		$this->assertFalse( Two_Factor_Core::is_user_using_two_factor( $this->user( 'administrator' )->ID ) );
 	}
 
 	/**

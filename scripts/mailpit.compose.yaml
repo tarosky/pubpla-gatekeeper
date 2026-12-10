@@ -1,0 +1,21 @@
+# Mailpit for the development environment (#28).
+# Joins wp-env's Docker network, so WordPress reaches it as "mailpit:1025".
+# Started and stopped by scripts/mailpit.sh; the network name comes from `wp-env install-path`.
+services:
+  mailpit:
+    image: axllent/mailpit
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+    environment:
+      MP_MAX_MESSAGES: 500
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    networks:
+      - wp-env
+
+networks:
+  wp-env:
+    name: ${WP_ENV_NETWORK:?run scripts/mailpit.sh instead}
+    external: true

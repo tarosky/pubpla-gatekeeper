@@ -55,10 +55,26 @@ The setup script manages `.htaccess` rules between markers:
 # //pubpla-gatekeeper END
 ```
 
+### Mail (Mailpit)
+
+`npm run start` also starts [Mailpit](https://mailpit.axllent.org/), which catches every mail the development site sends (#28). Open http://localhost:8025 to read them: unlock emails, lost password emails, administrator alerts, and Two Factor's login codes.
+
+- `scripts/mailpit.sh` starts it with `scripts/mailpit.compose.yaml` as the compose project `pubpla-gatekeeper-mailpit`, on wp-env's Docker network (found with `wp-env install-path`). WordPress reaches it as `mailpit:1025`.
+- `scripts/mu-plugins/pubpla-gatekeeper-mailpit.php` sends mail there (`phpmailer_init`) and replaces core's invalid default sender `wordpress@localhost`. It is mapped to `wp-content/mu-plugins` only in the development environment, so PHPUnit keeps core's mock mailer.
+- If another project already uses the ports, change them: `MAILPIT_UI_PORT=8026 MAILPIT_SMTP_PORT=1026 npm run start`.
+- `npm run stop` and `npm run destroy` remove only this project's Mailpit container. `npm run mailpit start` / `npm run mailpit stop` start or remove it alone.
+- Mailpit's API (`/api/v1/messages`) can be used to read codes in scripted checks.
+
+The development environment also activates the [Two Factor](https://wordpress.org/plugins/two-factor/) plugin. The `two_factor` feature is off by default, so admin logs in with a password. To try [two-factor authentication](#two-factor-authentication), turn it on and read the code in Mailpit:
+
+```bash
+npm run cli option update pubpla_gatekeeper_features '{"two_factor":true}' -- --format=json
+```
+
 ### Cleanup
 
 ```bash
-# Stop wp-env
+# Stop wp-env (and Mailpit)
 npm run stop
 
 # Destroy wp-env (complete cleanup)
@@ -132,7 +148,7 @@ Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` i
 |---|---|---|
 | Post password form via REST (Basic authentication compatibility) | `post_password` | On |
 | [Login lockout](#login-lockout) per account, and the same answers for unknown and real accounts (login errors, [lost password](#lost-password)) | `lockout` | On |
-| [Two-factor authentication](#two-factor-authentication) required for privileged users (needs the Two Factor plugin) | `two_factor` | On |
+| [Two-factor authentication](#two-factor-authentication) required for privileged users (needs the Two Factor plugin) | `two_factor` | Off |
 
 Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
 
@@ -311,7 +327,7 @@ Other ways to learn which accounts exist are left to other plugins, so this one 
 
 ## Two-factor authentication
 
-`PubPla_Gatekeeper_Two_Factor` requires two-factor authentication for users at T2 (editors) and above (#8). The [Two Factor](https://wordpress.org/plugins/two-factor/) plugin (0.14 or later) does the authentication; this plugin only enforces it.
+`PubPla_Gatekeeper_Two_Factor` requires two-factor authentication for users at T2 (editors) and above (#8). The feature (`two_factor`) is **off by default**, because turning it on where the site cannot send mail locks editors and administrators out (see below); turn it on per site after checking mail. The [Two Factor](https://wordpress.org/plugins/two-factor/) plugin (0.14 or later) does the authentication; this plugin only enforces it.
 
 - Users at or above the tier who have no usable method get Two Factor's **email codes** (`two_factor_enabled_providers_for_user`). A method that is enabled but cannot be used, such as backup codes that are all used up, does not count. A password alone does not log them in; the code goes to the account's email address. They can add an authenticator app or a passkey from their profile, and that becomes the primary method. Nothing is saved, so a user whose role drops below the tier is no longer required. However, the profile screen shows email codes as checked, so if the user saves their profile, Two Factor stores that choice and email codes stay on until the user turns them off.
 - Letting users without two-factor in to set it up is not done: whoever has the stolen password could register their own device first and take over the account.
@@ -321,7 +337,7 @@ Other ways to learn which accounts exist are left to other plugins, so this one 
 - If Two Factor is not active (or older than 0.14), or its email provider is turned off (`two_factor_providers`, or Two Factor's own settings on a single site), nothing is enforced and administrators see a warning.
 - On multisite, a subsite that turns off email codes in Two Factor's settings (0.16 or later) cannot drop two-factor for required users: the email provider is added back for them (`two_factor_providers_for_user`). Users and logins are shared by the network, so one site's setting must not open the others. Two Factor is not network-only, though: on sites where it is not active, nothing can be enforced. Network administrators see a warning until Two Factor is network-activated.
 
-**Mail must work.** Turning this on where the site cannot send mail locks every editor and administrator out who has not set up another method. Check that the site sends mail before you turn it on. This is on purpose: falling back to password-only when mail fails would let an attacker skip two-factor by breaking mail delivery.
+**Mail must work.** Turning this on where the site cannot send mail locks every editor and administrator out who has not set up another method. Check that the site sends mail before you turn it on (for example, with the lost password form). This is on purpose: falling back to password-only when mail fails would let an attacker skip two-factor by breaking mail delivery.
 
 Recovery:
 
@@ -329,7 +345,7 @@ Recovery:
 - Otherwise an administrator resets their methods: `wp two-factor disable <user>` (Two Factor 0.17 or later; for older versions, `wp user meta delete <user> _two_factor_enabled_providers`). The user is back on email codes, so this does not open the account to a password alone.
 - If nobody can log in (mail is broken), turn the feature off with WP-CLI: `wp site option update pubpla_gatekeeper_features '{"two_factor":false}' --format=json` (on single sites, `wp option update ...`), or define `PUBPLA_GATEKEEPER_FEATURE_TWO_FACTOR` as `false` in `wp-config.php`.
 
-Tests use Two Factor installed by Composer from [WordPress Packagist](https://wpackagist.org/) (`vendor/wpackagist-plugin/two-factor`). `tests/bootstrap.php` loads it only on WordPress versions it supports, and `tests/TestTwoFactor.php` is skipped otherwise (for example, on WordPress 6.6 in CI). The development environment does not include Two Factor yet, because without a mail catcher (#28) nobody could log in.
+Tests use Two Factor installed by Composer from [WordPress Packagist](https://wpackagist.org/) (`vendor/wpackagist-plugin/two-factor`). `tests/bootstrap.php` loads it only on WordPress versions it supports, and `tests/TestTwoFactor.php` is skipped otherwise (for example, on WordPress 6.6 in CI). The development environment activates Two Factor and catches its mail with [Mailpit](#mail-mailpit).
 
 ## Multisite
 
