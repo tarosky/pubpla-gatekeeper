@@ -17,6 +17,9 @@ class TestApplicationPasswords extends WP_UnitTestCase {
 		parent::set_up();
 		reset_phpmailer_instance();
 		add_filter( 'application_password_is_api_request', '__return_true' );
+		// Core supports application passwords only on HTTPS or local environments (not in CI).
+		// Priority 5, so that the plugin's site-wide switch (10) still applies.
+		add_filter( 'wp_is_application_passwords_available', '__return_true', 5 );
 		// The feature is off by default.
 		add_filter( 'pubpla_gatekeeper_feature_enabled', array( $this, 'enable_feature' ), 5, 2 );
 		// The test domain (localhost) makes core's default sender invalid.
@@ -33,6 +36,7 @@ class TestApplicationPasswords extends WP_UnitTestCase {
 	 */
 	public function tear_down() {
 		remove_all_filters( 'application_password_is_api_request' );
+		remove_filter( 'wp_is_application_passwords_available', '__return_true', 5 );
 		remove_all_filters( 'pubpla_gatekeeper_feature_enabled' );
 		remove_all_filters( 'pubpla_gatekeeper_application_passwords_max_tier' );
 		remove_all_filters( 'pubpla_gatekeeper_application_password_expire_days' );
