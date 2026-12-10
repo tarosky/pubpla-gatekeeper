@@ -32,7 +32,7 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 	const NOTICE_META = '_pubpla_gatekeeper_dormant_notice';
 
 	/**
-	 * 特権管理者の権限を外した記録（ユーザーメタ）
+	 * 特権管理者の権限を外したネットワークの ID（ユーザーメタ）
 	 */
 	const SUPER_ADMIN_META = '_pubpla_gatekeeper_dormant_super_admin';
 
@@ -94,7 +94,9 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 			return array();
 		}
 		$now = $now ? (int) $now : time();
-		PubPla_Gatekeeper_Dormant_Users::start();
+		if ( ! $dry_run ) {
+			PubPla_Gatekeeper_Dormant_Users::start();
+		}
 		$events = array();
 		foreach ( array_chunk( PubPla_Gatekeeper_Dormant_Users::candidates(), 200 ) as $ids ) {
 			cache_users( $ids );
@@ -125,6 +127,17 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 	 * @return array{event: string, reason: string}|null
 	 */
 	private static function step( $user, $status, $now, $dry_run ) {
+		if ( in_array( $status['state'], array( PubPla_Gatekeeper_Dormant_Users::LOCK, PubPla_Gatekeeper_Dormant_Users::DEMOTE ), true ) ) {
+			// メタはまとめて先に読んでいる（cache_users()）。処理の間にログインした人を止めないように、
+			// 止める直前に読み直して判定し直す。
+			clean_user_cache( $user );
+			$fresh = get_userdata( $user->ID );
+			if ( ! $fresh ) {
+				return null;
+			}
+			$user   = $fresh;
+			$status = PubPla_Gatekeeper_Dormant_Users::evaluate( $user, $now );
+		}
 		switch ( $status['state'] ) {
 			case PubPla_Gatekeeper_Dormant_Users::WARN:
 				if ( ! $dry_run ) {
@@ -145,8 +158,8 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 				if ( $blocker ) {
 					return self::notice_due( $user->ID, 'not_demoted', $now, $dry_run ) ? self::event( 'not_demoted', $blocker ) : null;
 				}
-				if ( ! $dry_run ) {
-					self::demote( $user, $now );
+				if ( ! $dry_run && ! self::demote( $user, $now ) ) {
+					return self::notice_due( $user->ID, 'not_demoted', $now, $dry_run ) ? self::event( 'not_demoted', 'super_admin_not_revoked' ) : null;
 				}
 				return self::event( 'demoted' );
 
@@ -207,7 +220,8 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 			if ( ! is_super_admin( $user->ID ) ) {
 				return '';
 			}
-			if ( isset( $GLOBALS['super_admins'] ) || get_site_option( 'admin_email' ) === $user->user_email ) {
+			// WordPress 6.9 より前は、ネットワークの管理者メールアドレスのユーザーも外せない。
+			if ( isset( $GLOBALS['super_admins'] ) || 0 === strcasecmp( (string) get_site_option( 'admin_email' ), $user->user_email ) ) {
 				return 'fixed_super_admin';
 			}
 			foreach ( get_super_admins() as $login ) {
@@ -233,7 +247,8 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 			)
 		);
 		foreach ( $admins as $admin_id ) {
-			if ( ! PubPla_Gatekeeper_User_State::is_locked( (int) $admin_id ) ) {
+			// 検索は権限名が保存されているかで探すので、個別に false で与えたものも含む。実際の段階で確かめる。
+			if ( ! PubPla_Gatekeeper_User_State::is_locked( (int) $admin_id ) && PubPla_Gatekeeper_Tier::at_least( (int) $admin_id, PubPla_Gatekeeper_Tier::T3 ) ) {
 				return '';
 			}
 		}
@@ -243,19 +258,26 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 	/**
 	 * 降格する
 	 *
-	 * 所属する全サイトでロールを外し（元のロールはサイトごとに保存）、特権管理者の権限も外す。
-	 * アプリケーションパスワードはすべて消す（期間内に使われていないものだけが残っている）。
+	 * 所属する全サイト（アーカイブ済みのサイトも含む）でロールを外し（元のロールはサイトごとに保存）、
+	 * 特権管理者の権限も外す。アプリケーションパスワードはすべて消す（期間内に使われていないものだけが
+	 * 残っている）。特権管理者の権限を外せなければ、何も変えない。
 	 *
 	 * @param WP_User  $user ユーザー
 	 * @param int|null $now  時刻
+	 * @return bool 降格したか
 	 */
 	public static function demote( $user, $now = null ) {
 		$user_id = $user->ID;
 		if ( is_multisite() ) {
-			if ( is_super_admin( $user_id ) && revoke_super_admin( $user_id ) ) {
-				update_user_meta( $user_id, self::SUPER_ADMIN_META, 1 );
+			if ( is_super_admin( $user_id ) ) {
+				// $super_admins で固定されている、などで外せなければ何も変えない。
+				if ( ! revoke_super_admin( $user_id ) ) {
+					return false;
+				}
+				// 特権管理者はネットワークごと。戻すときに、外したネットワークでだけ戻す。
+				update_user_meta( $user_id, self::SUPER_ADMIN_META, get_current_network_id() );
 			}
-			foreach ( array_keys( get_blogs_of_user( $user_id ) ) as $site_id ) {
+			foreach ( array_keys( get_blogs_of_user( $user_id, true ) ) as $site_id ) {
 				switch_to_blog( $site_id );
 				try {
 					self::demote_on_current_site( $user_id );
@@ -277,6 +299,7 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 		 * @param int $user_id ユーザー ID
 		 */
 		do_action( 'pubpla_gatekeeper_dormant_user_demoted', $user_id );
+		return true;
 	}
 
 	/**
@@ -286,7 +309,8 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 	 */
 	private static function demote_on_current_site( $user_id ) {
 		$user = get_userdata( $user_id );
-		if ( $user && $user->roles ) {
+		// ロールがなく、権限を直接与えられているだけのユーザーも外す。
+		if ( $user && $user->caps ) {
 			PubPla_Gatekeeper_User_State::demote( $user_id, '', PubPla_Gatekeeper_Dormant_Users::SOURCE );
 		}
 	}
@@ -296,6 +320,8 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 	 *
 	 * ロックを解き、この機能が外したロールと特権管理者の権限を戻す。降格のあとに管理者がロールを
 	 * 変えたサイトでは、その判断を優先する（PubPla_Gatekeeper_User_State::restore()）。
+	 * 特権管理者の権限は、外したネットワークでだけ戻す。戻せなければ記録を残す
+	 * （pending_super_admin()。外したネットワークの --url で、もう一度実行する）。
 	 *
 	 * @param int $user_id ユーザー ID
 	 * @return bool 何かを戻したか
@@ -307,12 +333,14 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 			$done = PubPla_Gatekeeper_User_State::unlock( $user_id );
 		}
 		if ( is_multisite() ) {
-			if ( get_user_meta( $user_id, self::SUPER_ADMIN_META, true ) ) {
+			if ( self::pending_super_admin( $user_id ) === get_current_network_id() ) {
 				grant_super_admin( $user_id );
-				delete_user_meta( $user_id, self::SUPER_ADMIN_META );
-				$done = true;
+				if ( is_super_admin( $user_id ) ) {
+					delete_user_meta( $user_id, self::SUPER_ADMIN_META );
+					$done = true;
+				}
 			}
-			foreach ( array_keys( get_blogs_of_user( $user_id ) ) as $site_id ) {
+			foreach ( array_keys( get_blogs_of_user( $user_id, true ) ) as $site_id ) {
 				switch_to_blog( $site_id );
 				try {
 					$done = self::restore_on_current_site( $user_id ) || $done;
@@ -330,6 +358,16 @@ class PubPla_Gatekeeper_Dormant_Sweep {
 			PubPla_Gatekeeper_Dormant_Users::touch( $user_id );
 		}
 		return $done;
+	}
+
+	/**
+	 * 特権管理者の権限を外したまま、戻していないネットワーク
+	 *
+	 * @param int $user_id ユーザー ID
+	 * @return int ネットワーク ID。なければ 0
+	 */
+	public static function pending_super_admin( $user_id ) {
+		return (int) get_user_meta( $user_id, self::SUPER_ADMIN_META, true );
 	}
 
 	/**

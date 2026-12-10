@@ -243,8 +243,9 @@ class PubPla_Gatekeeper_User_State {
 	/**
 	 * 降格する
 	 *
-	 * いまのサイトのロールを保存して、指定したロールにする。すでに降格済みなら何もしない
-	 * （元のロールを上書きしないため）。特権管理者の権限はロールではないので、ここでは外さない。
+	 * いまのサイトのロールを保存して、指定したロールにする。ロールとは別に直接与えられた権限
+	 * （add_cap()）も外して保存する。すでに降格済みなら何もしない（元のロールを上書きしないため）。
+	 * 特権管理者の権限はロールではないので、ここでは外さない。
 	 *
 	 * @param int    $user_id ユーザー ID
 	 * @param string $role    降格先のロール。空ならロールなし（サイトには所属したまま）
@@ -256,18 +257,29 @@ class PubPla_Gatekeeper_User_State {
 		if ( ! $user || self::get_demotion( $user_id ) || ( '' !== $role && ! get_role( $role ) ) ) {
 			return false;
 		}
-		if ( is_multisite() && ! is_user_member_of_blog( $user_id ) ) {
-			// 所属していないサイトで set_role() すると、降格ではなく加入になる。
+		// 所属していないサイトで set_role() すると、降格ではなく加入になる。アーカイブ済みのサイトも
+		// 降格できるように、is_user_member_of_blog() ではなく権限のメタがあるかで確かめる。
+		if ( is_multisite() && ! metadata_exists( 'user', $user_id, $user->cap_key ) ) {
 			return false;
+		}
+		$caps = array();
+		foreach ( (array) $user->caps as $cap => $grant ) {
+			if ( ! wp_roles()->is_role( $cap ) ) {
+				$caps[ $cap ] = (bool) $grant;
+			}
 		}
 		$demotion = array(
 			'roles'  => array_values( $user->roles ),
+			'caps'   => $caps,
 			'to'     => $role,
 			'source' => (string) $source,
 			'since'  => time(),
 		);
 		update_user_meta( $user_id, self::demotion_key(), $demotion );
 		$user->set_role( $role );
+		foreach ( array_keys( $caps ) as $cap ) {
+			$user->remove_cap( $cap );
+		}
 		/**
 		 * ユーザーが降格された（いまのサイト）
 		 *
@@ -309,6 +321,9 @@ class PubPla_Gatekeeper_User_State {
 		foreach ( $demotion['roles'] as $role ) {
 			$user->add_role( $role );
 		}
+		foreach ( $demotion['caps'] as $cap => $grant ) {
+			$user->add_cap( $cap, $grant );
+		}
 		/**
 		 * ユーザーの降格が戻された（いまのサイト）
 		 *
@@ -323,7 +338,7 @@ class PubPla_Gatekeeper_User_State {
 	 * いまのサイトでの降格の記録
 	 *
 	 * @param int $user_id ユーザー ID
-	 * @return array{roles: string[], to: string, source: string, since: int}|null 降格されていなければ null
+	 * @return array{roles: string[], caps: array<string, bool>, to: string, source: string, since: int}|null 降格されていなければ null
 	 */
 	public static function get_demotion( $user_id ) {
 		$demotion = get_user_meta( $user_id, self::demotion_key(), true );
@@ -332,6 +347,7 @@ class PubPla_Gatekeeper_User_State {
 		}
 		return array(
 			'roles'  => array_map( 'strval', (array) $demotion['roles'] ),
+			'caps'   => isset( $demotion['caps'] ) ? array_map( 'boolval', (array) $demotion['caps'] ) : array(),
 			'to'     => (string) $demotion['to'],
 			'source' => isset( $demotion['source'] ) ? (string) $demotion['source'] : '',
 			'since'  => isset( $demotion['since'] ) ? (int) $demotion['since'] : 0,

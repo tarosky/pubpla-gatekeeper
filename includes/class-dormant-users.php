@@ -187,11 +187,12 @@ class PubPla_Gatekeeper_Dormant_Users {
 	 * 記録がなく、機能がオンなら、いまを記録する。アクティビティは機能がオンの間だけ記録するので、
 	 * それより前に使っていた人を、記録がないという理由だけで休眠にしない。
 	 *
-	 * @return int 記録がなく機能もオフなら 0
+	 * @param bool $save 記録がなければ保存する（一覧やドライランでは保存しない）
+	 * @return int 記録がなく、保存もしなければ 0
 	 */
-	public static function start() {
+	public static function start( $save = true ) {
 		$start = (int) get_site_option( self::START_OPTION, 0 );
-		if ( ! $start && self::enabled() ) {
+		if ( ! $start && $save && self::enabled() ) {
 			$start = time();
 			update_site_option( self::START_OPTION, $start );
 		}
@@ -314,7 +315,9 @@ class PubPla_Gatekeeper_Dormant_Users {
 		if ( $dormant ) {
 			$result['state'] = self::DORMANT;
 			$days            = self::demote_days();
-			if ( $eligible && $days ) {
+			// 休眠中はアプリケーションパスワードも使えないが、期間をフィルターで延ばしたときに、
+			// 新しい期間の中で使われていたアカウントは降格しない。
+			if ( $eligible && $days && self::application_password_used( $user->ID ) <= $now - self::dormant_days() * $day ) {
 				$result['next'] = $lock['since'] + $days * $day;
 				if ( $now >= $result['next'] ) {
 					$result['state'] = self::DEMOTE;
@@ -327,8 +330,10 @@ class PubPla_Gatekeeper_Dormant_Users {
 			return $result;
 		}
 
+		// 起点の記録がまだない（機能をオンにしてから一度も動いていない）なら、いまが起点になる。
+		$start      = self::start( false );
 		$registered = strtotime( $user->user_registered . ' UTC' );
-		$baseline   = max( $active, self::start(), $registered ? (int) $registered : 0 );
+		$baseline   = max( $active, $start ? $start : $now, $registered ? (int) $registered : 0 );
 		$lock_at    = $baseline + self::dormant_days() * $day;
 		$warn_at    = $lock_at - self::warning_days() * $day;
 		if ( $now < $warn_at ) {

@@ -48,6 +48,7 @@ class TestDormantUsers extends WP_UnitTestCase {
 		remove_filter( 'wp_is_application_passwords_available', '__return_true', 5 );
 		remove_all_filters( 'pubpla_gatekeeper_dormant_min_tier' );
 		remove_all_filters( 'pubpla_gatekeeper_dormant_demote_days' );
+		remove_all_filters( 'pubpla_gatekeeper_dormant_days' );
 		reset_phpmailer_instance();
 		parent::tear_down();
 	}
@@ -421,6 +422,100 @@ class TestDormantUsers extends WP_UnitTestCase {
 		$this->assertSame( array( 'author' ), get_userdata( $user->ID )->roles );
 		restore_current_blog();
 		$this->assertSame( array( 'editor' ), get_userdata( $user->ID )->roles );
+	}
+
+	/**
+	 * Capabilities given directly to the user are removed and restored too.
+	 */
+	public function test_direct_capabilities() {
+		$user = $this->user( 'author' );
+		$user->add_cap( 'edit_others_posts' );
+		$this->assertTrue( PubPla_Gatekeeper_Tier::at_least( $user->ID, PubPla_Gatekeeper_Tier::T2 ) );
+		PubPla_Gatekeeper_Dormant_Sweep::demote( get_userdata( $user->ID ) );
+		$this->assertSame( PubPla_Gatekeeper_Tier::T0, PubPla_Gatekeeper_Tier::of( $user->ID ) );
+		PubPla_Gatekeeper_Dormant_Sweep::restore( $user->ID );
+		$user = get_userdata( $user->ID );
+		$this->assertSame( array( 'author' ), $user->roles );
+		$this->assertTrue( $user->has_cap( 'edit_others_posts' ) );
+	}
+
+	/**
+	 * A capability stored as false does not count as another administrator.
+	 */
+	public function test_last_admin_ignores_denied_capability() {
+		if ( is_multisite() ) {
+			$this->markTestSkipped( 'Single site only.' );
+		}
+		$user = $this->user( 'administrator' );
+		foreach ( get_users( array( 'role' => 'administrator' ) ) as $admin ) {
+			if ( $admin->ID !== $user->ID ) {
+				PubPla_Gatekeeper_User_State::lock( $admin->ID );
+			}
+		}
+		$other = $this->user( 'subscriber' );
+		$other->add_cap( 'manage_options', false );
+		$this->assertSame( 'last_admin', PubPla_Gatekeeper_Dormant_Sweep::blocker( $user ) );
+	}
+
+	/**
+	 * A dry run does not save the starting point.
+	 */
+	public function test_dry_run_keeps_start() {
+		delete_site_option( PubPla_Gatekeeper_Dormant_Users::START_OPTION );
+		$user = $this->user();
+		PubPla_Gatekeeper_Dormant_Sweep::run( $this->days( 1 ), true );
+		$this->assertFalse( get_site_option( PubPla_Gatekeeper_Dormant_Users::START_OPTION ) );
+		$this->assertSame( PubPla_Gatekeeper_Dormant_Users::ACTIVE, $this->state( $user, time() ) );
+		$this->assertFalse( get_site_option( PubPla_Gatekeeper_Dormant_Users::START_OPTION ), 'Listing does not save it either.' );
+		PubPla_Gatekeeper_Dormant_Sweep::run( $this->days( 1 ) );
+		$this->assertNotFalse( get_site_option( PubPla_Gatekeeper_Dormant_Users::START_OPTION ) );
+	}
+
+	/**
+	 * A paused account used through an application password within a longer period is not demoted.
+	 */
+	public function test_no_demotion_after_recent_application_password() {
+		$user = $this->user();
+		WP_Application_Passwords::create_new_application_password( $user->ID, array( 'name' => 'Bot' ) );
+		$this->set_last_used( $user->ID, $this->days( -100 ) );
+		PubPla_Gatekeeper_User_State::lock( $user->ID, PubPla_Gatekeeper_User_State::DORMANT, PubPla_Gatekeeper_Dormant_Users::SOURCE );
+		$this->assertSame( PubPla_Gatekeeper_Dormant_Users::DEMOTE, $this->state( $user, $this->days( 91 ) ) );
+		add_filter(
+			'pubpla_gatekeeper_dormant_days',
+			function () {
+				return 365;
+			}
+		);
+		$this->assertSame( PubPla_Gatekeeper_Dormant_Users::DORMANT, $this->state( $user, $this->days( 91 ) ) );
+	}
+
+	/**
+	 * On multisite, archived sites are demoted and restored too, and super admin status is restored only on its network.
+	 */
+	public function test_multisite_archived_site_and_network() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$user = $this->user();
+		grant_super_admin( $user->ID );
+		$site = self::factory()->blog->create();
+		add_user_to_blog( $site, $user->ID, 'editor' );
+		update_blog_status( $site, 'archived', '1' );
+
+		$this->assertTrue( PubPla_Gatekeeper_Dormant_Sweep::demote( $user ) );
+		$this->assertSame( get_current_network_id(), PubPla_Gatekeeper_Dormant_Sweep::pending_super_admin( $user->ID ) );
+		switch_to_blog( $site );
+		$this->assertSame( array(), get_userdata( $user->ID )->roles, 'Archived sites are demoted too.' );
+		restore_current_blog();
+
+		// On another network, the status is not granted.
+		update_user_meta( $user->ID, PubPla_Gatekeeper_Dormant_Sweep::SUPER_ADMIN_META, get_current_network_id() + 1 );
+		PubPla_Gatekeeper_Dormant_Sweep::restore( $user->ID );
+		$this->assertFalse( is_super_admin( $user->ID ) );
+		$this->assertSame( get_current_network_id() + 1, PubPla_Gatekeeper_Dormant_Sweep::pending_super_admin( $user->ID ) );
+		switch_to_blog( $site );
+		$this->assertSame( array( 'editor' ), get_userdata( $user->ID )->roles, 'Archived sites are restored too.' );
+		restore_current_blog();
 	}
 
 	/**

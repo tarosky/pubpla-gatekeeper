@@ -277,9 +277,14 @@ class PubPla_Gatekeeper_Command extends WP_CLI_Command {
 			}
 			$fetcher = new \WP_CLI\Fetchers\User();
 			foreach ( $fetcher->get_many( $args ) as $user ) {
-				if ( PubPla_Gatekeeper_Dormant_Sweep::restore( $user->ID ) ) {
+				$restored = PubPla_Gatekeeper_Dormant_Sweep::restore( $user->ID );
+				$network  = PubPla_Gatekeeper_Dormant_Sweep::pending_super_admin( $user->ID );
+				if ( $network ) {
+					\WP_CLI::warning( sprintf( 'Could not restore the super admin status of %1$s. Run this again on network %2$d (with its --url), and check that $super_admins is not defined.', $user->user_login, $network ) );
+				}
+				if ( $restored ) {
 					\WP_CLI::success( sprintf( 'Restored %s.', $user->user_login ) );
-				} else {
+				} elseif ( ! $network ) {
 					\WP_CLI::warning( sprintf( '%s is not dormant or demoted.', $user->user_login ) );
 				}
 			}
