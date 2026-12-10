@@ -44,7 +44,7 @@ class PubPla_Gatekeeper_Lockout_Alert {
 	 * フックを登録する
 	 */
 	public static function register() {
-		add_action( 'wp_login_failed', array( __CLASS__, 'record_failure' ), 30 );
+		add_action( 'wp_login_failed', array( __CLASS__, 'record_failure' ), 30, 2 );
 	}
 
 	/**
@@ -80,9 +80,13 @@ class PubPla_Gatekeeper_Lockout_Alert {
 	 *
 	 * 存在しないユーザー名でも同じように数える。送るかどうかはサイト全体の状態で決まるので、
 	 * ここで送っても、応答時間からアカウントの存在は分からない。
+	 * 正しい資格情報を権限などで拒否したものは、攻撃ではないので数えない。
+	 *
+	 * @param string        $username ユーザー名かメールアドレス
+	 * @param WP_Error|null $error    失敗の理由
 	 */
-	public static function record_failure() {
-		if ( ! PubPla_Gatekeeper_Lockout::enabled() ) {
+	public static function record_failure( $username = '', $error = null ) {
+		if ( ! PubPla_Gatekeeper_Lockout::enabled() || PubPla_Gatekeeper_Application_Passwords::is_refusal( $error ) ) {
 			return;
 		}
 		$count     = PubPla_Gatekeeper_Rate_Counter::increment( self::COUNTER );

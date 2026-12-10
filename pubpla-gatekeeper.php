@@ -67,6 +67,9 @@ function pubpla_gatekeeper_register_assets() {
 }
 add_action( 'init', 'pubpla_gatekeeper_register_assets' );
 
+// 無効化したら、毎日の予約を消す。
+register_deactivation_hook( __FILE__, array( 'PubPla_Gatekeeper_Application_Password_Notices', 'unschedule' ) );
+
 // プラグインの初期化。ログインの関門は、ほかのプラグインが現在のユーザーを確定させる前に
 // 登録しておきたいので、plugins_loaded を待たずに読み込んだ時点で始める。
 PubPla_Gatekeeper::get_instance();

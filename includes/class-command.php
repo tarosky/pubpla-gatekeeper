@@ -96,9 +96,10 @@ class PubPla_Gatekeeper_Command extends WP_CLI_Command {
 				'lockout'         => $lockout ? $lockout : '',
 				'password_change' => PubPla_Gatekeeper_User_State::needs_password_change( $user->ID ) ? 'pending' : '',
 				'demoted_from'    => $demotion ? implode( ',', $demotion['roles'] ) : '',
+				'integration'     => PubPla_Gatekeeper_Application_Passwords::is_integration( $user->ID ) ? 'yes' : '',
 			);
 		}
-		\WP_CLI\Utils\format_items( $assoc_args['format'], $rows, array( 'ID', 'user_login', 'lock', 'lockout', 'password_change', 'demoted_from' ) );
+		\WP_CLI\Utils\format_items( $assoc_args['format'], $rows, array( 'ID', 'user_login', 'lock', 'lockout', 'password_change', 'demoted_from', 'integration' ) );
 	}
 
 	/**
@@ -134,6 +135,91 @@ class PubPla_Gatekeeper_Command extends WP_CLI_Command {
 				continue;
 			}
 			\WP_CLI::success( sprintf( 'Unlocked %s.', $user->user_login ) );
+		}
+		if ( $failed ) {
+			\WP_CLI::halt( 1 );
+		}
+	}
+
+	/**
+	 * Manage integration accounts, which can use application passwords whatever their role, but cannot log in with a password.
+	 *
+	 * Making a user an integration account also logs them out everywhere.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <action>
+	 * : What to do.
+	 * ---
+	 * options:
+	 *   - add
+	 *   - remove
+	 *   - list
+	 * ---
+	 *
+	 * [<user>...]
+	 * : User ID, login, or email. Required for add and remove.
+	 *
+	 * [--format=<format>]
+	 * : Output format of list.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - csv
+	 *   - json
+	 *   - yaml
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp pubpla-gatekeeper integration add pubpla-bot
+	 *     wp pubpla-gatekeeper integration list
+	 *
+	 * @param string[]              $args       Action and users.
+	 * @param array<string, string> $assoc_args Options.
+	 */
+	public function integration( $args, $assoc_args ) {
+		$action = array_shift( $args );
+		if ( 'list' === $action ) {
+			$users = get_users(
+				array(
+					'blog_id'  => 0,
+					'meta_key' => PubPla_Gatekeeper_Application_Passwords::INTEGRATION_META, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'orderby'  => 'ID',
+				)
+			);
+			$rows  = array();
+			foreach ( $users as $user ) {
+				$rows[] = array(
+					'ID'                    => $user->ID,
+					'user_login'            => $user->user_login,
+					'tier'                  => PubPla_Gatekeeper_Tier::label( PubPla_Gatekeeper_Tier::of( $user ) ),
+					'application_passwords' => count( WP_Application_Passwords::get_user_application_passwords( $user->ID ) ),
+				);
+			}
+			\WP_CLI\Utils\format_items( $assoc_args['format'], $rows, array( 'ID', 'user_login', 'tier', 'application_passwords' ) );
+			return;
+		}
+		if ( ! $args ) {
+			\WP_CLI::error( 'Specify at least one user.' );
+		}
+		$fetcher = new \WP_CLI\Fetchers\User();
+		$failed  = false;
+		foreach ( $fetcher->get_many( $args ) as $user ) {
+			$done = 'add' === $action
+				? PubPla_Gatekeeper_Application_Passwords::add_integration( $user->ID )
+				: PubPla_Gatekeeper_Application_Passwords::remove_integration( $user->ID );
+			if ( ! $done ) {
+				\WP_CLI::error( sprintf( 'Could not update %s.', $user->user_login ), false );
+				$failed = true;
+				continue;
+			}
+			\WP_CLI::success(
+				'add' === $action
+					? sprintf( '%s is an integration account. It cannot log in with a password.', $user->user_login )
+					: sprintf( '%s is no longer an integration account.', $user->user_login )
+			);
 		}
 		if ( $failed ) {
 			\WP_CLI::halt( 1 );

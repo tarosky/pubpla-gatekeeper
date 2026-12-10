@@ -68,6 +68,7 @@ class PubPla_Gatekeeper_Two_Factor {
 		// パスワードログインの許可を効かせない。
 		add_filter( 'two_factor_is_required_for_user', array( __CLASS__, 'is_required_for_user' ), PHP_INT_MAX, 2 );
 		add_filter( 'two_factor_user_api_login_enable', array( __CLASS__, 'api_login_enable' ), PHP_INT_MAX, 2 );
+		add_filter( 'authenticate', array( __CLASS__, 'start_attempt' ), 0 );
 		add_action( 'application_password_did_authenticate', array( __CLASS__, 'app_password_did_authenticate' ) );
 		add_action( 'admin_init', array( __CLASS__, 'require_session' ), 1 );
 		add_filter( 'rest_authentication_errors', array( __CLASS__, 'rest_authentication_errors' ), 110 );
@@ -243,6 +244,21 @@ class PubPla_Gatekeeper_Two_Factor {
 		}
 		$provider = Two_Factor_Core::get_primary_provider_for_user( $user );
 		return $provider && ! is_wp_error( $provider ) ? true : $required;
+	}
+
+	/**
+	 * 認証の試行ごとに、アプリケーションパスワードで認証したユーザーの記録を消す
+	 *
+	 * XML-RPC の system.multicall は1つのリクエストで何度も認証する。前の呼び出しが
+	 * アプリケーションパスワードで成功したことを、通常のパスワードの呼び出しに引き継がない
+	 * （引き継ぐと、API でのパスワードログインが 2FA なしで通る）。
+	 *
+	 * @param WP_User|WP_Error|null $user ここまでの判定（そのまま返す）
+	 * @return WP_User|WP_Error|null
+	 */
+	public static function start_attempt( $user ) {
+		self::$app_password_users = array();
+		return $user;
 	}
 
 	/**

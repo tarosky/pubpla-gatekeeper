@@ -76,7 +76,7 @@ class PubPla_Gatekeeper_Lockout {
 	public static function register() {
 		add_filter( 'wp_authenticate_user', array( __CLASS__, 'before_password_check' ) );
 		add_filter( 'authenticate', array( __CLASS__, 'authenticate' ), self::PRIORITY, 2 );
-		add_action( 'wp_login_failed', array( __CLASS__, 'record_failure' ) );
+		add_action( 'wp_login_failed', array( __CLASS__, 'record_failure' ), 10, 2 );
 		// アプリケーションパスワードの認証の間だけ、使えなくする。
 		add_filter( 'application_password_is_api_request', array( __CLASS__, 'start_app_password_auth' ), PHP_INT_MAX );
 		add_filter( 'wp_is_application_passwords_available_for_user', array( __CLASS__, 'application_passwords_available' ), 10, 2 );
@@ -235,11 +235,13 @@ class PubPla_Gatekeeper_Lockout {
 	 * ロック中の失敗も数え、期間を延ばす（攻撃が続く限りロックを保つ）。
 	 * wp_authenticate() を通る経路（ログインフォーム、wp_signon()、XML-RPC）が対象。
 	 * XML-RPC はアプリケーションパスワードも同じ欄で受け取るので、その失敗も数える。
+	 * 正しい資格情報を権限などで拒否したもの（連携専用アカウントなど）は数えない。
 	 *
-	 * @param string $username ユーザー名かメールアドレス
+	 * @param string        $username ユーザー名かメールアドレス
+	 * @param WP_Error|null $error    失敗の理由
 	 */
-	public static function record_failure( $username ) {
-		if ( ! self::enabled() ) {
+	public static function record_failure( $username, $error = null ) {
+		if ( ! self::enabled() || PubPla_Gatekeeper_Application_Passwords::is_refusal( $error ) ) {
 			return;
 		}
 		foreach ( self::keys( $username ) as $key ) {

@@ -40,7 +40,7 @@ class TestLockout extends WP_UnitTestCase {
 		remove_all_filters( 'pubpla_gatekeeper_lockout_duration' );
 		remove_all_actions( 'pubpla_gatekeeper_lockout_started' );
 		remove_all_filters( 'check_password' );
-		remove_all_filters( 'wp_is_application_passwords_available' );
+		remove_filter( 'wp_is_application_passwords_available', '__return_true' );
 		remove_filter( 'application_password_is_api_request', '__return_true' );
 		parent::tear_down();
 	}

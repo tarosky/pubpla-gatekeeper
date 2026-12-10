@@ -16,7 +16,7 @@ class TestLoginGate extends WP_UnitTestCase {
 	public function tear_down() {
 		remove_all_filters( 'pubpla_gatekeeper_authenticate' );
 		remove_all_filters( 'application_password_is_api_request' );
-		remove_all_filters( 'wp_is_application_passwords_available' );
+		remove_filter( 'wp_is_application_passwords_available', '__return_true' );
 		parent::tear_down();
 	}
 
