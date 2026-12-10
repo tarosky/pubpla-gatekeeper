@@ -126,18 +126,33 @@ class PubPla_Gatekeeper_Tier {
 		if ( is_super_admin( $user_id ) ) {
 			return self::T4;
 		}
+		// 現在のユーザーを決めている途中（determine_current_user でのアプリケーションパスワードの
+		// 照合など）は、switch_to_blog() が現在のユーザーを尋ね（コアの wp_switch_roles_and_user）、
+		// 決め直しが無限に再帰する。その間だけ、未ログインのユーザーを仮に置く。アクションは発火
+		// させず、終わったら「未決定」に戻すので、コアがこのあと決めるユーザーは変わらない。
+		global $current_user;
+		$placeholder = doing_filter( 'determine_current_user' ) && ! $current_user instanceof WP_User;
+		if ( $placeholder ) {
+			$current_user = new WP_User( 0 ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
 		$tier = self::T0;
-		foreach ( array_keys( get_blogs_of_user( $user_id ) ) as $site_id ) {
-			switch_to_blog( $site_id );
-			try {
-				// ユーザーオブジェクトはサイトごとに権限が違うので、ID から読み直す。
-				$tier = max( $tier, self::on_current_site( $user_id ) );
-			} finally {
-				// フィルターが例外を投げても、呼び出し元のサイトに戻す。
-				restore_current_blog();
+		try {
+			foreach ( array_keys( get_blogs_of_user( $user_id ) ) as $site_id ) {
+				switch_to_blog( $site_id );
+				try {
+					// ユーザーオブジェクトはサイトごとに権限が違うので、ID から読み直す。
+					$tier = max( $tier, self::on_current_site( $user_id ) );
+				} finally {
+					// フィルターが例外を投げても、呼び出し元のサイトに戻す。
+					restore_current_blog();
+				}
+				if ( self::T4 === $tier ) {
+					break;
+				}
 			}
-			if ( self::T4 === $tier ) {
-				break;
+		} finally {
+			if ( $placeholder ) {
+				$current_user = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			}
 		}
 		return $tier;

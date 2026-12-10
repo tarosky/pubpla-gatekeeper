@@ -124,6 +124,8 @@ pubpla-gatekeeper/
 │   ├── class-lockout-alert.php                 # Notifies the administrator of many failures (#5)
 │   ├── class-lost-password.php                 # Same lost password response for every username (#24)
 │   ├── class-two-factor.php                    # Requires 2FA for privileged users (#8)
+│   ├── class-application-passwords.php         # Application passwords by tier, integration accounts (#9)
+│   ├── class-application-password-notices.php  # Notices and cleanup of application passwords (#9)
 │   ├── class-command.php                       # WP-CLI commands
 │   └── class-rest-post-password-override.php   # REST API endpoint for post passwords
 ├── assets/
@@ -149,6 +151,8 @@ Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` i
 | Post password form via REST (Basic authentication compatibility) | `post_password` | On |
 | [Login lockout](#login-lockout) per account, and the same answers for unknown and real accounts (login errors, [lost password](#lost-password)) | `lockout` | On |
 | [Two-factor authentication](#two-factor-authentication) required for privileged users (needs the Two Factor plugin) | `two_factor` | Off |
+| [Application passwords](#application-passwords) refused for privileged users, except integration accounts | `application_passwords` | On |
+| Application passwords turned off for everyone, including integration accounts | `disable_application_passwords` | Off |
 
 Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
 
@@ -333,7 +337,7 @@ Other ways to learn which accounts exist are left to other plugins, so this one 
 - Letting users without two-factor in to set it up is not done: whoever has the stolen password could register their own device first and take over the account.
 - The tier can be changed with `pubpla_gatekeeper_two_factor_min_tier` (0-4, default 2). There is no per-user exemption.
 - Sessions that did not pass two-factor authentication (logins from before the feature was turned on, for example) are sent to Two Factor's re-authentication (`wp-login.php?action=revalidate_2fa`) on admin screens, and refused on admin Ajax (403) and on REST requests authenticated by cookie (401, `pubpla_gatekeeper_two_factor_required`). Without this, such sessions would last up to 14 days.
-- For required users, exemptions that other code adds through Two Factor's filters do not apply: `two_factor_is_required_for_user` returning false (trusted networks, for example), and `two_factor_user_api_login_enable` allowing the normal password over XML-RPC. Two Factor refuses password logins over the API for users with two-factor; application passwords still work, and restricting them by tier is #9.
+- For required users, exemptions that other code adds through Two Factor's filters do not apply: `two_factor_is_required_for_user` returning false (trusted networks, for example), and `two_factor_user_api_login_enable` allowing the normal password over XML-RPC. Two Factor refuses password logins over the API for users with two-factor; application passwords still work (only for the attempt that used one, so a password login later in the same `system.multicall` is refused), and [application passwords](#application-passwords) are refused above T1 anyway.
 - If Two Factor is not active (or older than 0.14), or its email provider is turned off (`two_factor_providers`, or Two Factor's own settings on a single site), nothing is enforced and administrators see a warning.
 - On multisite, a subsite that turns off email codes in Two Factor's settings (0.16 or later) cannot drop two-factor for required users: the email provider is added back for them (`two_factor_providers_for_user`). Users and logins are shared by the network, so one site's setting must not open the others. Two Factor is not network-only, though: on sites where it is not active, nothing can be enforced. Network administrators see a warning until Two Factor is network-activated.
 
@@ -346,6 +350,49 @@ Recovery:
 - If nobody can log in (mail is broken), turn the feature off with WP-CLI: `wp site option update pubpla_gatekeeper_features '{"two_factor":false}' --format=json` (on single sites, `wp option update ...`), or define `PUBPLA_GATEKEEPER_FEATURE_TWO_FACTOR` as `false` in `wp-config.php`.
 
 Tests use Two Factor installed by Composer from [WordPress Packagist](https://wpackagist.org/) (`vendor/wpackagist-plugin/two-factor`). `tests/bootstrap.php` loads it only on WordPress versions it supports, and `tests/TestTwoFactor.php` is skipped otherwise (for example, on WordPress 6.6 in CI). The development environment activates Two Factor and catches its mail with [Mailpit](#mail-mailpit).
+
+## Application passwords
+
+`PubPla_Gatekeeper_Application_Passwords` refuses application passwords for users above T1 (editors and administrators) (#9). They skip two-factor authentication and the login lockout, and changing the user's password does not revoke them, so one created on a hijacked administrator account stays a back door after the password is reset. Integrations that need a strong role use an **integration account** instead.
+
+The feature (`application_passwords`) is **on by default**, unlike [two-factor authentication](#two-factor-authentication): what stops is an integration, not a person, and administrators can still log in and fix it. Integrations that used an editor's or administrator's application password stop working when the plugin is updated, so the plugin makes sure someone hears about it (see Notices below).
+
+- **Using** one is refused on `wp_authenticate_application_password_errors`, after the password matched: `pubpla_gatekeeper_application_password_not_allowed` (403, with a message that asks for an integration account). A wrong password still gets the [single login error](#login-lockout), so the tier is not revealed. Core's `wp_is_application_passwords_available_for_user` is not used, because core calls it before the check (any password would reveal the tier), and because it also hides the list on the profile screen, so leftover passwords could not be deleted.
+- **Listing and deleting** stay available, on the profile screen and the REST API.
+- **Creating** one is refused through `create_app_password` (`map_meta_cap`, decided by the user it is created for, also when an administrator creates it), and on the "Authorize Application" screen. That screen's no-JS approval and `wp user application-password create` create it without checking capabilities; such a password is refused when used.
+- REST clients usually see `rest_not_logged_in` (401) instead of the refusal, as with every application password error. The REST server forgets the "not logged in" user decided before the request was known to be REST, and core reports the application password result at `rest_authentication_errors` priority 90 only if something asked for the current user before that; usually nothing has. The plugin does not force it: browsers send the Basic authentication credentials of `wp-login.php` with other requests too, and checking them as an application password would make anonymous REST requests (the [post password form](#post-password)) fail on sites that have any application password ([#51939](https://core.trac.wordpress.org/ticket/51939)). The administrator's notice tells why instead.
+- Refusals with the right credentials are not counted by the [login lockout](#login-lockout) or the [site-wide alert](#site-wide-alert), so an integration that keeps sending a refused password over XML-RPC does not lock the account owner out. XML-RPC answers every failure with "Incorrect username or password"; the notice below tells the administrator why.
+- The tier can be changed with `pubpla_gatekeeper_application_passwords_max_tier` (-1 to 4, default 1). -1 allows only integration accounts.
+- `disable_application_passwords` turns them off for everyone with core's `wp_is_application_passwords_available`.
+
+### Integration accounts
+
+An integration account can use application passwords whatever its role, and cannot log in with a password (`pubpla_gatekeeper_integration_account`, also over XML-RPC with the account's password). To move an integration:
+
+1. Create a user with only the role the integration needs.
+2. `npm run cli pubpla-gatekeeper integration add <user>` (also logs the user out everywhere; `remove` and `list` are the other actions).
+3. An administrator creates an application password for it on its profile screen (core lets users who can edit a user create one for them), and gives it to the integration.
+4. Delete the application passwords of the editor or administrator that the integration used.
+
+Which login used an application password is decided per attempt, so a password login after an application password login in the same request (XML-RPC `system.multicall`) is still refused. The flag is the `_pubpla_gatekeeper_integration` user meta (network-wide). Actions: `pubpla_gatekeeper_integration_added`, `pubpla_gatekeeper_integration_removed` (user ID).
+
+### Notices and cleanup
+
+`PubPla_Gatekeeper_Application_Password_Notices`:
+
+| When | Who is told | |
+|---|---|---|
+| A refused application password is used | the administrator (`admin_email` of the network) | once a day per user |
+| Users above the tier still have application passwords | administrators who can edit users, on the dashboard and user screens | until they are deleted or moved |
+| One is created | the user (core does this since WordPress 7.2; the plugin does it for older versions) | |
+| One is created for an integration account | the administrator too | an unexpected one is a sign of a hijacked administrator |
+| Unused ones are deleted | the user | |
+
+- Every day (WP-Cron; on multisite, only on the main site of the main network, because user meta is shared by every network), application passwords not used for 90 days are deleted (`pubpla_gatekeeper_application_password_expire_days`, 0 turns it off). "Used" is core's `last_used`, which core updates at most once a day; one never used counts from when it was created. An integration that runs less often than that needs a longer period.
+- Mails can be changed or cancelled with `pubpla_gatekeeper_application_password_email` (`to`, `subject`, `message`, `headers`; the type, `refused`, `created`, `created_integration`, or `deleted`; the user; the names). An empty `to` cancels it.
+- Core may get expiration dates for application passwords set when they are created ([#53995](https://core.trac.wordpress.org/ticket/53995)). That is a different thing from deleting unused ones, and both can apply.
+
+Not done yet: limiting which REST routes an application password can reach.
 
 ## Multisite
 

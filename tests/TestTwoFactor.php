@@ -287,6 +287,10 @@ class TestTwoFactor extends WP_UnitTestCase {
 
 		PubPla_Gatekeeper_Two_Factor::app_password_did_authenticate( $editor );
 		$this->assertTrue( Two_Factor_Core::is_user_api_login_enabled( $editor->ID ) );
+
+		// The next login attempt in the same request (XML-RPC system.multicall) starts over.
+		PubPla_Gatekeeper_Two_Factor::start_attempt( null );
+		$this->assertFalse( Two_Factor_Core::is_user_api_login_enabled( $editor->ID ) );
 		remove_filter( 'two_factor_user_api_login_enable', '__return_true' );
 	}
 

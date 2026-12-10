@@ -34,12 +34,17 @@ class PubPla_Gatekeeper_Settings {
 	public static function defaults() {
 		return array(
 			// 投稿パスワードのフォームを REST で処理する（Basic 認証併用モード、#1）。
-			'post_password' => true,
+			'post_password'                 => true,
 			// 失敗をアカウント単位で数えてロックし、ログインのエラーを1種類にまとめる（#5）。
-			'lockout'       => true,
+			'lockout'                       => true,
 			// 権限の強いユーザーに 2FA を強制する（#8。Two Factor プラグインが必要）。
 			// 既定はオフ。メールが送れないサイトで更新しただけで、編集者以上を締め出さないため。
-			'two_factor'    => false,
+			'two_factor'                    => false,
+			// 権限の強いユーザー（既定 T2 以上）のアプリケーションパスワードを止める（#9）。
+			// 既定はオン。止まるのは連携で、管理者はログインできるので、止まったことを知らせて直してもらう。
+			'application_passwords'         => true,
+			// アプリケーションパスワードをサイト全体で無効にする（#9。連携専用アカウントも含む）。
+			'disable_application_passwords' => false,
 		);
 	}
 

@@ -57,13 +57,15 @@ Each feature uses these tiers to decide how strictly to act.
 - Breached passwords cannot be set on profile updates, password resets, or registration.
 - If the API is unreachable, the check is skipped and login is never blocked.
 
-**Two-factor enforcement** (planned)
+**Two-factor enforcement** (available)
 
 - Requires two-factor authentication for users at or above a configurable tier, using the [Two Factor](https://wordpress.org/plugins/two-factor/) plugin (off by default; turn it on after checking that the site can send mail).
 
-**Application password restrictions** (planned)
+**Application password restrictions** (available)
 
-- Allows or denies application passwords by tier. Unused application passwords are revoked automatically.
+- Editors and administrators cannot use application passwords, which skip two-factor authentication and stay valid after a password reset. Integrations that need a strong role use a dedicated integration account, which cannot log in with a password.
+- Administrators are told when an integration is refused, and which users still have application passwords that no longer work.
+- Unused application passwords are deleted after 90 days.
 
 **Basic authentication compatibility** (available)
 

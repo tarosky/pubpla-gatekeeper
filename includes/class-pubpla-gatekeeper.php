@@ -50,6 +50,9 @@ class PubPla_Gatekeeper {
 		PubPla_Gatekeeper_Lost_Password::register();
 		// 2FA の強制。Two Factor プラグインが動いているかはフックの中で確かめる。
 		PubPla_Gatekeeper_Two_Factor::register();
+		// アプリケーションパスワードの権限別制限。
+		PubPla_Gatekeeper_Application_Passwords::register();
+		PubPla_Gatekeeper_Application_Password_Notices::register();
 
 		add_action( 'init', array( $this, 'init' ) );
 	}
@@ -104,6 +107,8 @@ class PubPla_Gatekeeper {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-lockout-alert.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-lost-password.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-two-factor.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-application-passwords.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-application-password-notices.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}
