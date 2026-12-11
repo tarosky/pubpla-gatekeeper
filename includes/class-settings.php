@@ -45,6 +45,9 @@ class PubPla_Gatekeeper_Settings {
 			'application_passwords'         => false,
 			// アプリケーションパスワードをサイト全体で無効にする（#9。連携専用アカウントも含む）。
 			'disable_application_passwords' => false,
+			// 長く使われていない権限の強いアカウント（既定 T2 以上）を休眠させ、降格する（#6）。
+			// 既定はオフ。更新しただけで、しばらく使っていない管理者を止めないため。
+			'dormant_users'                 => false,
 		);
 	}
 

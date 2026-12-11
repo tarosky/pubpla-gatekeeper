@@ -55,7 +55,9 @@ class TestLoginGate extends WP_UnitTestCase {
 		PubPla_Gatekeeper_User_State::lock( $user->ID, $reason );
 		$result = wp_authenticate( 'gate-user', 'correct-password' );
 		$this->assertWPError( $result );
-		$this->assertSame( 'pubpla_gatekeeper_locked', $result->get_error_code() );
+		// Dormant users get their own message and a link by email (TestDormantUsers).
+		$expected = PubPla_Gatekeeper_User_State::DORMANT === $reason ? PubPla_Gatekeeper_Dormant_Users::ERROR_DORMANT : 'pubpla_gatekeeper_locked';
+		$this->assertSame( $expected, $result->get_error_code() );
 	}
 
 	/**

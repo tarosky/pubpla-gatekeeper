@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
  *   実在するアカウントだけなので、送る時間が応答に乗ると、アカウントの存在が分かる。
  * - サイト全体で直近1時間に送った数が上限（既定 20）に達したら、個別のメールを止めて、
  *   管理者に知らせる。多数のアカウントへのリスト型攻撃で、サイトのメール送信を使い切らないため。
+ * - 休眠中のアカウント（#6）に正しいパスワードが入ったときも、同じ仕組みで送る（文面だけが違う）。
  */
 class PubPla_Gatekeeper_Unlock_Email {
 
@@ -40,11 +41,31 @@ class PubPla_Gatekeeper_Unlock_Email {
 	const COUNTER = 'unlock_emails';
 
 	/**
-	 * 応答のあとに送るユーザー ID
+	 * メールの種類: 失敗が多くてロックされた（#5）
+	 */
+	const TYPE_LOCKOUT = 'lockout';
+
+	/**
+	 * メールの種類: 休眠中（#6）
+	 */
+	const TYPE_DORMANT = 'dormant';
+
+	/**
+	 * 応答のあとに送るメール（ユーザー ID => 種類）
+	 *
+	 * @var array<int, string>
+	 */
+	private static $queue = array();
+
+	/**
+	 * このログインの試行で、トークンを消費したユーザーの ID
+	 *
+	 * ロック中の照合（bypass）と休眠の解除（PubPla_Gatekeeper_Dormant_Users）の両方が使うので、
+	 * 1回の試行で消費したことを覚えておく。
 	 *
 	 * @var int[]
 	 */
-	private static $queue = array();
+	private static $consumed = array();
 
 	/**
 	 * 応答のあとに、メールを止めたことを管理者に知らせるか
@@ -63,6 +84,19 @@ class PubPla_Gatekeeper_Unlock_Email {
 		add_action( 'pubpla_gatekeeper_lockout_cleared', array( __CLASS__, 'lockout_cleared' ) );
 		add_filter( 'authenticate', array( __CLASS__, 'authenticate' ), PubPla_Gatekeeper_Lockout::PRIORITY + 5, 2 );
 		add_action( 'login_form_' . self::ACTION, array( __CLASS__, 'render_form' ) );
+		// ログインの試行ごとに、消費したトークンの記録を消す（XML-RPC の system.multicall など）。
+		add_filter( 'authenticate', array( __CLASS__, 'start_attempt' ), 0 );
+	}
+
+	/**
+	 * ログインの試行が始まった
+	 *
+	 * @param WP_User|WP_Error|null $user ここまでの判定
+	 * @return WP_User|WP_Error|null
+	 */
+	public static function start_attempt( $user ) {
+		self::$consumed = array();
+		return $user;
 	}
 
 	/**
@@ -103,18 +137,30 @@ class PubPla_Gatekeeper_Unlock_Email {
 				continue;
 			}
 			$user_id = PubPla_Gatekeeper_Lockout::user_of( $key );
-			if ( ! $user_id || in_array( $user_id, self::$queue, true ) || PubPla_Gatekeeper_Unlock_Token::exists( $user_id ) ) {
-				continue;
+			if ( $user_id ) {
+				self::queue( $user_id, self::TYPE_LOCKOUT );
 			}
-			if ( self::paused() ) {
-				// 知らせるのも応答のあと。実在するアカウントのときだけ起きるので。
-				self::$notify_paused = true;
-			} else {
-				self::$queue[] = $user_id;
-			}
-			if ( ! has_action( 'shutdown', array( __CLASS__, 'send_queued' ) ) ) {
-				add_action( 'shutdown', array( __CLASS__, 'send_queued' ), PHP_INT_MAX );
-			}
+		}
+	}
+
+	/**
+	 * 有効なトークンがなければ、応答のあとでメールを送る
+	 *
+	 * @param int    $user_id ユーザー ID
+	 * @param string $type    種類（self::TYPE_LOCKOUT, self::TYPE_DORMANT）
+	 */
+	public static function queue( $user_id, $type = self::TYPE_LOCKOUT ) {
+		if ( isset( self::$queue[ $user_id ] ) || PubPla_Gatekeeper_Unlock_Token::exists( $user_id ) ) {
+			return;
+		}
+		if ( self::paused() ) {
+			// 知らせるのも応答のあと。実在するアカウントのときだけ起きるので。
+			self::$notify_paused = true;
+		} else {
+			self::$queue[ $user_id ] = $type;
+		}
+		if ( ! has_action( 'shutdown', array( __CLASS__, 'send_queued' ) ) ) {
+			add_action( 'shutdown', array( __CLASS__, 'send_queued' ), PHP_INT_MAX );
 		}
 	}
 
@@ -128,8 +174,8 @@ class PubPla_Gatekeeper_Unlock_Email {
 			return;
 		}
 		PubPla_Gatekeeper::finish_response();
-		foreach ( $queue as $user_id ) {
-			self::send( $user_id );
+		foreach ( $queue as $user_id => $type ) {
+			self::send( $user_id, $type );
 		}
 		// send() でも上限に達したら立つ。
 		if ( self::$notify_paused ) {
@@ -143,10 +189,11 @@ class PubPla_Gatekeeper_Unlock_Email {
 	 *
 	 * 送れなかったら、トークンを消す（次の失敗で、もう一度送る）。
 	 *
-	 * @param int $user_id ユーザー ID
+	 * @param int    $user_id ユーザー ID
+	 * @param string $type    種類（self::TYPE_LOCKOUT, self::TYPE_DORMANT）
 	 * @return bool 送れたか
 	 */
-	public static function send( $user_id ) {
+	public static function send( $user_id, $type = self::TYPE_LOCKOUT ) {
 		$user = get_userdata( $user_id );
 		if ( ! $user || ! is_email( $user->user_email ) ) {
 			return false;
@@ -164,7 +211,7 @@ class PubPla_Gatekeeper_Unlock_Email {
 		if ( false === $token ) {
 			return false;
 		}
-		$email = self::email( $user, self::url( $user->ID, $token ) );
+		$email = self::email( $user, self::url( $user->ID, $token ), $type );
 		// 送れなくても数える。メールサーバーに送ろうとした回数を抑えるため。
 		// 上限に達したかは数えた時点で決める。送り終えてから数え直すと、その間に古い枠が
 		// 期間外になって、上限に達したことを見落とす。
@@ -204,12 +251,18 @@ class PubPla_Gatekeeper_Unlock_Email {
 	 *
 	 * @param WP_User $user ユーザー
 	 * @param string  $url  トークン付きのフォームの URL
+	 * @param string  $type 種類（self::TYPE_LOCKOUT, self::TYPE_DORMANT）
 	 * @return array{to:string, subject:string, message:string, headers:string|string[]}
 	 */
-	public static function email( $user, $url ) {
+	public static function email( $user, $url, $type = self::TYPE_LOCKOUT ) {
 		$site    = wp_specialchars_decode( get_option( 'blogname' ), ENT_QUOTES );
 		$minutes = (int) floor( PubPla_Gatekeeper_Unlock_Token::ttl() / MINUTE_IN_SECONDS );
-		$lines   = array(
+		if ( self::TYPE_DORMANT === $type ) {
+			$email = self::dormant_email( $user, $url, $site, $minutes );
+			/** This filter is documented below. */
+			return apply_filters( 'pubpla_gatekeeper_unlock_email', $email, $user, $url, $type );
+		}
+		$lines = array(
 			/* translators: %s: site name */
 			sprintf( __( 'There have been too many failed attempts to log in to your account on %s, so logins to it are paused.', 'pubpla-gatekeeper' ), $site ),
 			'',
@@ -228,7 +281,7 @@ class PubPla_Gatekeeper_Unlock_Email {
 			__( 'If it was not you, someone is trying to guess your password. If you use the same password on other sites, it may have leaked. Change your password here:', 'pubpla-gatekeeper' ),
 			wp_lostpassword_url(),
 		);
-		$email   = array(
+		$email = array(
 			'to'      => $user->user_email,
 			/* translators: %s: site name */
 			'subject' => sprintf( __( '[%s] Logins to your account are paused', 'pubpla-gatekeeper' ), $site ),
@@ -241,8 +294,49 @@ class PubPla_Gatekeeper_Unlock_Email {
 		 * @param array   $email to, subject, message, headers
 		 * @param WP_User $user  ユーザー
 		 * @param string  $url   トークン付きのフォームの URL
+		 * @param string  $type  種類（lockout: 失敗が多くてロックされた, dormant: 休眠中）
 		 */
-		return apply_filters( 'pubpla_gatekeeper_unlock_email', $email, $user, $url );
+		return apply_filters( 'pubpla_gatekeeper_unlock_email', $email, $user, $url, $type );
+	}
+
+	/**
+	 * 休眠中のアカウントへのメールの内容
+	 *
+	 * 正しいパスワードが入ったときだけ送る。本人でなければ、パスワードが漏れている。
+	 *
+	 * @param WP_User $user    ユーザー
+	 * @param string  $url     トークン付きのフォームの URL
+	 * @param string  $site    サイト名
+	 * @param int     $minutes リンクの有効期間（分）
+	 * @return array{to:string, subject:string, message:string, headers:string}
+	 */
+	private static function dormant_email( $user, $url, $site, $minutes ) {
+		$lines = array(
+			/* translators: 1: user login, 2: site name */
+			sprintf( __( 'Someone entered the right password for your account (%1$s) on %2$s. The account has not been used for a long time, so logins to it are paused.', 'pubpla-gatekeeper' ), $user->user_login, $site ),
+			'',
+			sprintf(
+				/* translators: %d: minutes */
+				_n(
+					'If it was you, log in from the link below with the same password. The link works only once and expires in %d minute.',
+					'If it was you, log in from the link below with the same password. The link works only once and expires in %d minutes.',
+					$minutes,
+					'pubpla-gatekeeper'
+				),
+				$minutes
+			),
+			$url,
+			'',
+			__( 'If it was not you, your password has leaked. Do not use the link. Change your password here, and tell the site administrator:', 'pubpla-gatekeeper' ),
+			wp_lostpassword_url(),
+		);
+		return array(
+			'to'      => $user->user_email,
+			/* translators: %s: site name */
+			'subject' => sprintf( __( '[%s] Log in to your paused account', 'pubpla-gatekeeper' ), $site ),
+			'message' => implode( "\n", $lines ) . "\n",
+			'headers' => '',
+		);
 	}
 
 	/**
@@ -255,12 +349,29 @@ class PubPla_Gatekeeper_Unlock_Email {
 	 * @return bool
 	 */
 	public static function bypass( $bypass, $user ) {
+		return self::use_token( $user->ID ) || $bypass;
+	}
+
+	/**
+	 * POST されたトークンが正しければ消費する
+	 *
+	 * 同じ試行の中で消費済みなら、もう一度は消費せずに true を返す（ロック中で休眠中のアカウントでは、
+	 * ロックの照合と休眠の解除の両方が尋ねる）。
+	 *
+	 * @param int $user_id ユーザー ID
+	 * @return bool
+	 */
+	public static function use_token( $user_id ) {
+		if ( in_array( (int) $user_id, self::$consumed, true ) ) {
+			return true;
+		}
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- トークンそのものが検証になる。
 		$token = isset( $_POST[ self::FIELD ] ) ? wp_unslash( $_POST[ self::FIELD ] ) : '';
-		if ( ! is_string( $token ) || '' === $token ) {
-			return $bypass;
+		if ( ! is_string( $token ) || '' === $token || ! PubPla_Gatekeeper_Unlock_Token::consume( $user_id, $token ) ) {
+			return false;
 		}
-		return PubPla_Gatekeeper_Unlock_Token::consume( $user->ID, $token ) || $bypass;
+		self::$consumed[] = (int) $user_id;
+		return true;
 	}
 
 	/**
@@ -294,6 +405,23 @@ class PubPla_Gatekeeper_Unlock_Email {
 	}
 
 	/**
+	 * トークン付きのフォームを出せるか
+	 *
+	 * 休眠中のアカウントは、ロックの機能を止めていても出す（休眠は機能を止めても解けないので、
+	 * 戻る道を残す）。
+	 *
+	 * @param int $user_id ユーザー ID
+	 * @return bool
+	 */
+	private static function form_available( $user_id ) {
+		if ( PubPla_Gatekeeper_Lockout::enabled() ) {
+			return true;
+		}
+		$lock = PubPla_Gatekeeper_User_State::get_lock( $user_id );
+		return $lock && PubPla_Gatekeeper_User_State::DORMANT === $lock['reason'];
+	}
+
+	/**
 	 * トークン付きのログインフォームを表示する（トークンは消費しない）
 	 */
 	public static function render_form() {
@@ -316,7 +444,7 @@ class PubPla_Gatekeeper_Unlock_Email {
 			},
 			1
 		);
-		if ( ! $user || ! PubPla_Gatekeeper_Lockout::enabled() || ! PubPla_Gatekeeper_Unlock_Token::verify( $user->ID, $token ) ) {
+		if ( ! $user || ! self::form_available( $user->ID ) || ! PubPla_Gatekeeper_Unlock_Token::verify( $user->ID, $token ) ) {
 			login_header(
 				__( 'Log In', 'pubpla-gatekeeper' ),
 				'',

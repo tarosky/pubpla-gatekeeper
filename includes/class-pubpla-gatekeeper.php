@@ -53,6 +53,9 @@ class PubPla_Gatekeeper {
 		// アプリケーションパスワードの権限別制限。
 		PubPla_Gatekeeper_Application_Passwords::register();
 		PubPla_Gatekeeper_Application_Password_Notices::register();
+		// 休眠ユーザーの隔離。有効かどうかはフックの中で確かめる。
+		PubPla_Gatekeeper_Dormant_Users::register();
+		PubPla_Gatekeeper_Dormant_Sweep::register();
 
 		add_action( 'init', array( $this, 'init' ) );
 	}
@@ -109,6 +112,9 @@ class PubPla_Gatekeeper {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-two-factor.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-application-passwords.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-application-password-notices.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-dormant-users.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-dormant-sweep.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-dormant-notices.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-rest-post-password-override.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-action-guard.php';
 	}

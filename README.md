@@ -42,13 +42,14 @@ Each feature uses these tiers to decide how strictly to act.
 - The legitimate user receives a one-time unlock link by email. The lock stays in place for everyone else.
 - Responses are identical for existing and non-existing usernames, so usernames cannot be enumerated.
 
-**Dormant account isolation** (planned)
+**Dormant account isolation** (available; off by default)
 
-- Privileged accounts with no recent activity are locked in advance and can sign in only through an emailed one-time link.
-- If they stay dormant, they are demoted to no role. The previous role is saved and can be restored with one click.
-- Sessions and application passwords are revoked on demotion.
+- Editors and administrators not seen for 90 days are warned by email, then paused. A paused account can still log in: the right password sends a one-time link to its email address, so a leaked password alone is not enough.
+- If they stay paused for another 90 days, they are demoted to no role. The previous roles are saved and can be restored with WP-CLI.
+- Application passwords are deleted on demotion.
+- Accounts used through application passwords are not paused, so integrations keep working; the administrator is asked to move them to integration accounts.
 - The last administrator (or super admin) is never demoted.
-- Reports are available for periodic access reviews.
+- A list of every account can be exported as CSV for periodic access reviews.
 
 **Breached-password checks** (planned)
 

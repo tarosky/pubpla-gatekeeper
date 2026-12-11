@@ -225,4 +225,112 @@ class PubPla_Gatekeeper_Command extends WP_CLI_Command {
 			\WP_CLI::halt( 1 );
 		}
 	}
+
+	/**
+	 * Manage dormant users: privileged accounts not used for a long time.
+	 *
+	 * `check` warns, pauses, and demotes users whose time has come, and mails the administrator a summary. WP-Cron runs it daily; run it from the server's cron on sites with few visits. `list` shows every account that can become dormant (also as a CSV report for access reviews). `restore` unlocks users and gives back the roles and super admin status that this feature removed.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <action>
+	 * : What to do.
+	 * ---
+	 * options:
+	 *   - check
+	 *   - list
+	 *   - restore
+	 * ---
+	 *
+	 * [<user>...]
+	 * : User ID, login, or email. Required for restore.
+	 *
+	 * [--dry-run]
+	 * : With check, only show what would happen.
+	 *
+	 * [--format=<format>]
+	 * : Output format of check and list.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - csv
+	 *   - json
+	 *   - yaml
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp pubpla-gatekeeper dormant check --dry-run
+	 *     wp pubpla-gatekeeper dormant list --format=csv > dormant.csv
+	 *     wp pubpla-gatekeeper dormant restore editor
+	 *
+	 * @param string[]              $args       Action and users.
+	 * @param array<string, string> $assoc_args Options.
+	 */
+	public function dormant( $args, $assoc_args ) {
+		$action = array_shift( $args );
+		$format = isset( $assoc_args['format'] ) ? $assoc_args['format'] : 'table';
+		if ( 'restore' === $action ) {
+			if ( ! $args ) {
+				\WP_CLI::error( 'Specify at least one user.' );
+			}
+			$fetcher = new \WP_CLI\Fetchers\User();
+			foreach ( $fetcher->get_many( $args ) as $user ) {
+				$restored = PubPla_Gatekeeper_Dormant_Sweep::restore( $user->ID );
+				$network  = PubPla_Gatekeeper_Dormant_Sweep::pending_super_admin( $user->ID );
+				if ( $network ) {
+					\WP_CLI::warning( sprintf( 'Could not restore the super admin status of %1$s. Run this again on network %2$d (with its --url), and check that $super_admins is not defined.', $user->user_login, $network ) );
+				}
+				if ( $restored ) {
+					\WP_CLI::success( sprintf( 'Restored %s.', $user->user_login ) );
+				} elseif ( ! $network ) {
+					\WP_CLI::warning( sprintf( '%s is not dormant or demoted.', $user->user_login ) );
+				}
+			}
+			return;
+		}
+		if ( ! PubPla_Gatekeeper_Dormant_Users::enabled() ) {
+			\WP_CLI::error( sprintf( 'The %s feature is off.', PubPla_Gatekeeper_Dormant_Users::FEATURE ) );
+		}
+		if ( 'check' === $action ) {
+			$rows = array();
+			foreach ( PubPla_Gatekeeper_Dormant_Sweep::run( null, \WP_CLI\Utils\get_flag_value( $assoc_args, 'dry-run', false ) ) as $event ) {
+				$user   = get_userdata( $event['user_id'] );
+				$rows[] = array(
+					'ID'         => $event['user_id'],
+					'user_login' => $user ? $user->user_login : '',
+					'event'      => $event['event'],
+					'reason'     => $event['reason'],
+				);
+			}
+			\WP_CLI\Utils\format_items( $format, $rows, array( 'ID', 'user_login', 'event', 'reason' ) );
+			return;
+		}
+		$rows = array();
+		$date = static function ( $timestamp ) {
+			return $timestamp ? wp_date( 'Y-m-d', $timestamp ) : '';
+		};
+		foreach ( array_chunk( PubPla_Gatekeeper_Dormant_Users::candidates(), 200 ) as $ids ) {
+			cache_users( $ids );
+			foreach ( $ids as $user_id ) {
+				$user = get_userdata( $user_id );
+				if ( ! $user ) {
+					continue;
+				}
+				$status = PubPla_Gatekeeper_Dormant_Users::evaluate( $user );
+				$rows[] = array(
+					'ID'                   => $user->ID,
+					'user_login'           => $user->user_login,
+					'user_email'           => $user->user_email,
+					'tier'                 => PubPla_Gatekeeper_Tier::label( PubPla_Gatekeeper_Tier::of( $user ) ),
+					'state'                => $status['state'],
+					'last_active'          => $date( $status['last_active'] ),
+					'application_password' => $date( PubPla_Gatekeeper_Dormant_Users::application_password_used( $user->ID ) ),
+					'next'                 => $date( $status['next'] ),
+				);
+			}
+		}
+		\WP_CLI\Utils\format_items( $format, $rows, array( 'ID', 'user_login', 'user_email', 'tier', 'state', 'last_active', 'application_password', 'next' ) );
+	}
 }
