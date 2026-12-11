@@ -148,7 +148,7 @@ pubpla-gatekeeper/
 
 ## Settings
 
-The settings screen is under **Settings > PubPla Gatekeeper** on single sites, and under **Network Admin > Settings > PubPla Gatekeeper** on multisite (the settings apply to the whole network). It has the feature toggles and the numbers below, and warns before a feature is turned on when it would stop something, for example how many users above the tier have application passwords.
+The settings screen is under **Settings > PubPla Gatekeeper** on single sites, and under **Network Admin > Settings > PubPla Gatekeeper** on multisite (the settings apply to the whole network). It has the feature toggles and the numbers below, and warns before a feature is turned on when it would stop something, for example how many users at each tier have application passwords. On a multisite install with several networks, the daily jobs (dormant check, application password cleanup) run only on the main network and use its settings; the screen says so on the other networks.
 
 ### Feature toggles
 
@@ -218,7 +218,7 @@ wp site option update pubpla_gatekeeper_dormant_days 120   # single sites: npm r
 
 ### How the screen saves
 
-- Single sites use the Settings API (`options.php`, group `pubpla_gatekeeper`). Features fixed by a constant are removed from the group (`allowed_options`), because their disabled checkboxes are not sent and would otherwise be saved as off.
+- Single sites use the Settings API (`options.php`, group `pubpla_gatekeeper`). Features fixed by a constant are removed from the group (`allowed_options`, priority 20, after core adds the registered settings at 10), because their disabled checkboxes are not sent and would otherwise be saved as off.
 - `options.php` saves only site options, so on multisite the form posts to `edit.php?action=pubpla_gatekeeper_settings` (`network_admin_edit_{action}`), which checks the same nonce and `manage_network_options`, and saves with `update_site_option()`. Missing checkboxes are saved as off, as `options.php` does.
 - `update_site_option()` compares the new value with the old one before sanitizing, and a missing option's old value is `false`, so `false` would never be saved and a feature that is on by default could not be turned off. The plugin sanitizes on `pre_update_site_option_{$option}` too.
 
@@ -402,7 +402,7 @@ npm run cli option update pubpla_gatekeeper_feature_application_passwords 1
 - **Creating** one is refused through `create_app_password` (`map_meta_cap`, decided by the user it is created for, also when an administrator creates it), and on the "Authorize Application" screen. That screen's no-JS approval and `wp user application-password create` create it without checking capabilities; such a password is refused when used.
 - REST clients usually see `rest_not_logged_in` (401) instead of the refusal, as with every application password error. The REST server forgets the "not logged in" user decided before the request was known to be REST, and core reports the application password result at `rest_authentication_errors` priority 90 only if something asked for the current user before that; usually nothing has. The plugin does not force it: browsers send the Basic authentication credentials of `wp-login.php` with other requests too, and checking them as an application password would make anonymous REST requests (the [post password form](#post-password)) fail on sites that have any application password ([#51939](https://core.trac.wordpress.org/ticket/51939)). The administrator's notice tells why instead.
 - Refusals with the right credentials are not counted by the [login lockout](#login-lockout) or the [site-wide alert](#site-wide-alert), so an integration that keeps sending a refused password over XML-RPC does not lock the account owner out. XML-RPC answers every failure with "Incorrect username or password"; the notice below tells the administrator why.
-- The tier can be changed on the [settings screen](#numbers) (`pubpla_gatekeeper_application_passwords_max_tier`, -1 to 4, default 1). -1 allows only integration accounts. The screen shows how many users above the tier have application passwords before the feature is turned on.
+- The tier can be changed on the [settings screen](#numbers) (`pubpla_gatekeeper_application_passwords_max_tier`, -1 to 4, default 1). -1 allows only integration accounts. The screen shows how many users at each tier have application passwords (integration accounts not included), so you can see who stops before saving a tier.
 - `disable_application_passwords` turns them off for everyone with core's `wp_is_application_passwords_available`.
 
 ### Integration accounts
@@ -471,7 +471,7 @@ wp pubpla-gatekeeper dormant list --format=csv # every account that can become d
 wp pubpla-gatekeeper dormant restore <user>    # unlock, and give back the roles and super admin status this feature removed
 ```
 
-`restore` keeps a role an administrator changed after the demotion (`pubpla_gatekeeper_demotion_discarded`). Super admin status is given back only on the network it was removed from; elsewhere, `restore` warns and keeps the record, so run it again with that network's `--url`. Deleted application passwords cannot be restored. `--dry-run` and `list` do not save the starting point. `wp pubpla-gatekeeper unlock <user>` also ends a pause, but does not give roles back.
+`restore` keeps a role an administrator changed after the demotion (`pubpla_gatekeeper_demotion_discarded`). Super admin status is given back only on the network it was removed from; elsewhere, `restore` warns and keeps the record, so run it again with that network's `--url`. Deleted application passwords cannot be restored. `--dry-run` and `list` do not save the starting point. `list` also works while the feature is off, so you can see who would be warned first (the `next` column) before turning it on. `wp pubpla-gatekeeper unlock <user>` also ends a pause, but does not give roles back.
 
 Mails can be changed or cancelled with `pubpla_gatekeeper_dormant_email` (`to`, `subject`, `message`, `headers`; the type, `warning` or `digest`; the user or the events). The mail sent on login uses `pubpla_gatekeeper_unlock_email`, whose fourth argument is `dormant`. Actions: `pubpla_gatekeeper_user_locked` (reason `dormant`), `pubpla_gatekeeper_user_demoted` (per site), `pubpla_gatekeeper_dormant_user_demoted`.
 

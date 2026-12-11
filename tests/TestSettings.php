@@ -233,6 +233,42 @@ class TestSettings extends WP_UnitTestCase {
 		);
 		$this->assertSame( array( 'pubpla_gatekeeper_feature_lockout' ), $allowed[ PubPla_Gatekeeper_Settings::GROUP ] );
 		$this->assertSame( array( 'blogname' ), $allowed['general'] );
+
+		if ( ! is_multisite() ) {
+			// As options.php builds the list: core adds the registered settings on the same filter
+			// (admin-filters.php, loaded after plugins), and the fixed one must still be removed.
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+			add_filter( 'allowed_options', 'option_update_filter' );
+			$allowed = apply_filters( 'allowed_options', array() );
+			remove_filter( 'allowed_options', 'option_update_filter' );
+			$this->assertContains( 'pubpla_gatekeeper_feature_lockout', $allowed[ PubPla_Gatekeeper_Settings::GROUP ] );
+			$this->assertNotContains( $option, $allowed[ PubPla_Gatekeeper_Settings::GROUP ] );
+		}
+	}
+
+	/**
+	 * The screen counts application password holders per tier, without integration accounts.
+	 */
+	public function test_holder_tiers() {
+		$author      = self::factory()->user->create( array( 'role' => 'author' ) );
+		$editor      = self::factory()->user->create( array( 'role' => 'editor' ) );
+		$integration = self::factory()->user->create( array( 'role' => 'editor' ) );
+		foreach ( array( $author, $editor, $integration ) as $user_id ) {
+			WP_Application_Passwords::create_new_application_password( $user_id, array( 'name' => 'test' ) );
+		}
+		PubPla_Gatekeeper_Application_Passwords::add_integration( $integration );
+		$this->assertSame(
+			array(
+				PubPla_Gatekeeper_Tier::T1 => 1,
+				PubPla_Gatekeeper_Tier::T2 => 1,
+			),
+			PubPla_Gatekeeper_Application_Password_Notices::holder_tiers()
+		);
+
+		ob_start();
+		PubPla_Gatekeeper_Settings_Screen::render_status( 'application_passwords' );
+		$html = ob_get_clean();
+		$this->assertStringContainsString( 'T1: 1, T2: 1', $html );
 	}
 
 	/**

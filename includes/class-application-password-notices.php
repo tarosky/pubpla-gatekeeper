@@ -349,26 +349,44 @@ class PubPla_Gatekeeper_Application_Password_Notices {
 	/**
 	 * 使えないアプリケーションパスワードを持っているユーザー
 	 *
-	 * 機能がオフなら空。$if_enabled を真にすると、オンにしたら使えなくなるユーザーを返す。
-	 *
-	 * @param bool $if_enabled 機能がオンだとみなす
 	 * @return WP_User[]
 	 */
-	public static function blocked_holders( $if_enabled = false ) {
-		if ( ! $if_enabled && ! PubPla_Gatekeeper_Application_Passwords::enabled() ) {
-			return array();
-		}
+	public static function blocked_holders() {
 		$users = array();
 		$ids   = self::holders();
 		// ユーザーとメタをまとめて読む（1人ずつ読むと、持ち主の数だけクエリが増える）。
 		cache_users( $ids );
 		foreach ( $ids as $user_id ) {
 			$user = get_userdata( $user_id );
-			if ( $user && ! PubPla_Gatekeeper_Application_Passwords::permits( $user ) ) {
+			if ( $user && ! PubPla_Gatekeeper_Application_Passwords::is_allowed( $user ) ) {
 				$users[] = $user;
 			}
 		}
 		return $users;
+	}
+
+	/**
+	 * アプリケーションパスワードを持っているユーザーの数を、段階ごとに数える
+	 *
+	 * 連携専用アカウントは段階に関係なく使えるので数えない。設定画面で、機能をオンにする前や
+	 * 許可する段階を変える前に、どの段階を選べば誰が止まるかを見せるために使う。
+	 *
+	 * @return array<int, int> 段階 => 人数（段階の昇順）
+	 */
+	public static function holder_tiers() {
+		$counts = array();
+		$ids    = self::holders();
+		cache_users( $ids );
+		foreach ( $ids as $user_id ) {
+			$user = get_userdata( $user_id );
+			if ( ! $user || PubPla_Gatekeeper_Application_Passwords::is_integration( $user_id ) ) {
+				continue;
+			}
+			$tier            = PubPla_Gatekeeper_Tier::of( $user );
+			$counts[ $tier ] = ( isset( $counts[ $tier ] ) ? $counts[ $tier ] : 0 ) + 1;
+		}
+		ksort( $counts );
+		return $counts;
 	}
 
 	/**

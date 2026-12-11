@@ -229,7 +229,7 @@ class PubPla_Gatekeeper_Command extends WP_CLI_Command {
 	/**
 	 * Manage dormant users: privileged accounts not used for a long time.
 	 *
-	 * `check` warns, pauses, and demotes users whose time has come, and mails the administrator a summary. WP-Cron runs it daily; run it from the server's cron on sites with few visits. `list` shows every account that can become dormant (also as a CSV report for access reviews). `restore` unlocks users and gives back the roles and super admin status that this feature removed.
+	 * `check` warns, pauses, and demotes users whose time has come, and mails the administrator a summary. WP-Cron runs it daily; run it from the server's cron on sites with few visits. `list` shows every account that can become dormant (also as a CSV report for access reviews); it also works while the feature is off, to see who would be affected before turning it on. `restore` unlocks users and gives back the roles and super admin status that this feature removed.
 	 *
 	 * ## OPTIONS
 	 *
@@ -290,10 +290,10 @@ class PubPla_Gatekeeper_Command extends WP_CLI_Command {
 			}
 			return;
 		}
-		if ( ! PubPla_Gatekeeper_Dormant_Users::enabled() ) {
-			\WP_CLI::error( sprintf( 'The %s feature is off.', PubPla_Gatekeeper_Dormant_Users::FEATURE ) );
-		}
 		if ( 'check' === $action ) {
+			if ( ! PubPla_Gatekeeper_Dormant_Users::enabled() ) {
+				\WP_CLI::error( sprintf( 'The %s feature is off.', PubPla_Gatekeeper_Dormant_Users::FEATURE ) );
+			}
 			$rows = array();
 			foreach ( PubPla_Gatekeeper_Dormant_Sweep::run( null, \WP_CLI\Utils\get_flag_value( $assoc_args, 'dry-run', false ) ) as $event ) {
 				$user   = get_userdata( $event['user_id'] );

@@ -38,7 +38,9 @@ class PubPla_Gatekeeper_Settings_Screen {
 		} else {
 			add_action( 'admin_menu', array( __CLASS__, 'add_page' ) );
 			add_filter( 'plugin_action_links_' . plugin_basename( PUBPLA_GATEKEEPER_FILE ), array( __CLASS__, 'action_links' ) );
-			add_filter( 'allowed_options', array( __CLASS__, 'allowed_options' ) );
+			// コアの option_update_filter()（優先度 10。admin-filters.php はプラグインより後に読み込まれる）が
+			// register_setting() のグループを足した後に除く。
+			add_filter( 'allowed_options', array( __CLASS__, 'allowed_options' ), 20 );
 		}
 		add_action( 'admin_init', array( __CLASS__, 'add_fields' ) );
 	}
@@ -317,6 +319,16 @@ class PubPla_Gatekeeper_Settings_Screen {
 					);
 				}
 				printf( '<p>%s</p>', esc_html__( 'These settings apply to every site in the network.', 'pubpla-gatekeeper' ) );
+				if ( ! is_main_network() ) {
+					// ユーザーはネットワークをまたいで共通なので、毎日の処理はメインネットワークで1回だけ動く。
+					wp_admin_notice(
+						esc_html__( 'The daily jobs (the dormant user check and the deletion of unused application passwords) run only on the main network and use its settings. The settings here apply to logins on this network.', 'pubpla-gatekeeper' ),
+						array(
+							'type'               => 'info',
+							'additional_classes' => array( 'inline' ),
+						)
+					);
+				}
 			}
 			?>
 			<form method="post" action="<?php echo esc_url( $action ); ?>">
@@ -435,17 +447,17 @@ class PubPla_Gatekeeper_Settings_Screen {
 				}
 				break;
 			case 'application_passwords':
-				$count = count( PubPla_Gatekeeper_Application_Password_Notices::blocked_holders( true ) );
-				if ( $count > 0 ) {
+				// 選んだ段階で誰が止まるかを、保存する前に読めるように、段階ごとの人数を出す。
+				$tiers = PubPla_Gatekeeper_Application_Password_Notices::holder_tiers();
+				if ( $tiers ) {
+					$counts = array();
+					foreach ( $tiers as $tier => $count ) {
+						$counts[] = sprintf( '%s: %d', PubPla_Gatekeeper_Tier::label( $tier ), $count );
+					}
 					$messages[] = sprintf(
-						/* translators: %d: number of users */
-						_n(
-							'%d user above the tier has application passwords. With the feature on, integrations that use them stop working; move them to integration accounts first.',
-							'%d users above the tier have application passwords. With the feature on, integrations that use them stop working; move them to integration accounts first.',
-							$count,
-							'pubpla-gatekeeper'
-						),
-						$count
+						/* translators: %s: counts per tier, such as "T1: 2, T3: 1" */
+						__( 'Users with application passwords, by tier (integration accounts not included): %s. With the feature on, the ones above the allowed tier stop working; move their integrations to integration accounts first.', 'pubpla-gatekeeper' ),
+						implode( ', ', $counts )
 					);
 				}
 				break;

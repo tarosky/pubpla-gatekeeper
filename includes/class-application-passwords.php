@@ -164,18 +164,6 @@ class PubPla_Gatekeeper_Application_Passwords {
 		if ( ! self::enabled() ) {
 			return true;
 		}
-		return self::permits( $user );
-	}
-
-	/**
-	 * 機能が有効なら、ユーザーがアプリケーションパスワードを使えるか
-	 *
-	 * 機能がオフのときに、オンにしたら誰が止まるかを設定画面に出すために使う。
-	 *
-	 * @param WP_User|int $user ユーザー
-	 * @return bool
-	 */
-	public static function permits( $user ) {
 		$user = $user instanceof WP_User ? $user : get_userdata( (int) $user );
 		if ( ! $user ) {
 			return false;
