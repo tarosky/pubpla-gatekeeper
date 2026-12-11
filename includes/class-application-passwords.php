@@ -88,9 +88,9 @@ class PubPla_Gatekeeper_Application_Passwords {
 		 *
 		 * 連携専用アカウントは段階に関係なく使える。-1 にすると連携専用アカウントだけになる。
 		 *
-		 * @param int $tier 段階。既定は T1（投稿者）
+		 * @param int $tier 段階。設定画面の値で、既定は T1（投稿者）
 		 */
-		return min( PubPla_Gatekeeper_Tier::T4, max( -1, (int) apply_filters( 'pubpla_gatekeeper_application_passwords_max_tier', PubPla_Gatekeeper_Tier::T1 ) ) );
+		return min( PubPla_Gatekeeper_Tier::T4, max( -1, (int) apply_filters( 'pubpla_gatekeeper_application_passwords_max_tier', PubPla_Gatekeeper_Settings::number( 'application_passwords_max_tier' ) ) ) );
 	}
 
 	/**
@@ -164,6 +164,18 @@ class PubPla_Gatekeeper_Application_Passwords {
 		if ( ! self::enabled() ) {
 			return true;
 		}
+		return self::permits( $user );
+	}
+
+	/**
+	 * 機能が有効なら、ユーザーがアプリケーションパスワードを使えるか
+	 *
+	 * 機能がオフのときに、オンにしたら誰が止まるかを設定画面に出すために使う。
+	 *
+	 * @param WP_User|int $user ユーザー
+	 * @return bool
+	 */
+	public static function permits( $user ) {
 		$user = $user instanceof WP_User ? $user : get_userdata( (int) $user );
 		if ( ! $user ) {
 			return false;

@@ -37,6 +37,9 @@ class PubPla_Gatekeeper {
 	private function __construct() {
 		$this->load_dependencies();
 
+		// 設定の登録（サニタイズ）と設定画面。
+		PubPla_Gatekeeper_Settings::register();
+		PubPla_Gatekeeper_Settings_Screen::register();
 		// ユーザーの状態と、ロック中のユーザーを止める関門（設定に関係なく常に有効）。
 		// ほかのプラグインが init より前に現在のユーザーを確定させても（determine_current_user）
 		// 関門が効くように、読み込んだ時点で登録する。
@@ -99,6 +102,7 @@ class PubPla_Gatekeeper {
 	 */
 	private function load_dependencies() {
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-settings.php';
+		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-settings-screen.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-tier.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-user-state.php';
 		require_once PUBPLA_GATEKEEPER_PATH . 'includes/class-login-gate.php';

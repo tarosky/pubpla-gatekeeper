@@ -131,9 +131,9 @@ class PubPla_Gatekeeper_Dormant_Users {
 		/**
 		 * 休眠の対象にする段階（これ以上）
 		 *
-		 * @param int $tier 段階。既定は T2（編集者以上）
+		 * @param int $tier 段階。設定画面の値で、既定は T2（編集者以上）
 		 */
-		return max( PubPla_Gatekeeper_Tier::T1, min( PubPla_Gatekeeper_Tier::T4, (int) apply_filters( 'pubpla_gatekeeper_dormant_min_tier', PubPla_Gatekeeper_Tier::T2 ) ) );
+		return max( PubPla_Gatekeeper_Tier::T1, min( PubPla_Gatekeeper_Tier::T4, (int) apply_filters( 'pubpla_gatekeeper_dormant_min_tier', PubPla_Gatekeeper_Settings::number( 'dormant_min_tier' ) ) ) );
 	}
 
 	/**
@@ -145,9 +145,9 @@ class PubPla_Gatekeeper_Dormant_Users {
 		/**
 		 * 最後のアクティビティから休眠とするまでの日数
 		 *
-		 * @param int $days 日数。既定は 90
+		 * @param int $days 日数。設定画面の値で、既定は 90
 		 */
-		return max( 2, (int) apply_filters( 'pubpla_gatekeeper_dormant_days', 90 ) );
+		return max( 2, (int) apply_filters( 'pubpla_gatekeeper_dormant_days', PubPla_Gatekeeper_Settings::number( 'dormant_days' ) ) );
 	}
 
 	/**
@@ -161,9 +161,9 @@ class PubPla_Gatekeeper_Dormant_Users {
 		 *
 		 * 予告を送ってからこの日数がたつまでは、ロックしない。
 		 *
-		 * @param int $days 日数。既定は 14
+		 * @param int $days 日数。設定画面の値で、既定は 14
 		 */
-		$days = (int) apply_filters( 'pubpla_gatekeeper_dormant_warning_days', 14 );
+		$days = (int) apply_filters( 'pubpla_gatekeeper_dormant_warning_days', PubPla_Gatekeeper_Settings::number( 'dormant_warning_days' ) );
 		return max( 1, min( self::dormant_days() - 1, $days ) );
 	}
 
@@ -176,9 +176,9 @@ class PubPla_Gatekeeper_Dormant_Users {
 		/**
 		 * 休眠から降格するまでの日数
 		 *
-		 * @param int $days 日数。既定は 90。0 なら降格しない
+		 * @param int $days 日数。設定画面の値で、既定は 90。0 なら降格しない
 		 */
-		return max( 0, (int) apply_filters( 'pubpla_gatekeeper_dormant_demote_days', 90 ) );
+		return max( 0, (int) apply_filters( 'pubpla_gatekeeper_dormant_demote_days', PubPla_Gatekeeper_Settings::number( 'dormant_demote_days' ) ) );
 	}
 
 	/**

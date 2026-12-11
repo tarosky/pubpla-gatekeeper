@@ -77,7 +77,7 @@ Each feature uses these tiers to decide how strictly to act.
 
 - Protection is enforced in the authentication process itself (`authenticate`), not on a particular screen or URL, so custom login forms are covered too.
 - State changes fire action hooks so you can forward them to your own audit log.
-- Each feature can be turned on or off independently.
+- Each feature can be turned on or off independently on the settings screen (Settings > PubPla Gatekeeper; on multisite, in the network admin), where periods and tiers can also be changed.
 - WP-CLI commands and multisite are supported. On multisite, the plugin can only be activated network-wide.
 - Works alongside other security plugins and Basic authentication.
 

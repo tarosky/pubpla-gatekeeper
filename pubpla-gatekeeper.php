@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 // プラグインの定数定義
 // バージョンはデプロイ時にリリースタグからヘッダーへ書き込まれる（nightly 方式）。
 define( 'PUBPLA_GATEKEEPER_VERSION', get_file_data( __FILE__, array( 'version' => 'Version' ) )['version'] );
+define( 'PUBPLA_GATEKEEPER_FILE', __FILE__ );
 define( 'PUBPLA_GATEKEEPER_PATH', plugin_dir_path( __FILE__ ) );
 define( 'PUBPLA_GATEKEEPER_URL', plugin_dir_url( __FILE__ ) );
 
