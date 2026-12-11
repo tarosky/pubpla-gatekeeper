@@ -88,9 +88,9 @@ class PubPla_Gatekeeper_Application_Passwords {
 		 *
 		 * 連携専用アカウントは段階に関係なく使える。-1 にすると連携専用アカウントだけになる。
 		 *
-		 * @param int $tier 段階。既定は T1（投稿者）
+		 * @param int $tier 段階。設定画面の値で、既定は T1（投稿者）
 		 */
-		return min( PubPla_Gatekeeper_Tier::T4, max( -1, (int) apply_filters( 'pubpla_gatekeeper_application_passwords_max_tier', PubPla_Gatekeeper_Tier::T1 ) ) );
+		return min( PubPla_Gatekeeper_Tier::T4, max( -1, (int) apply_filters( 'pubpla_gatekeeper_application_passwords_max_tier', PubPla_Gatekeeper_Settings::number( 'application_passwords_max_tier' ) ) ) );
 	}
 
 	/**

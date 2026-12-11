@@ -65,9 +65,9 @@ class PubPla_Gatekeeper_Application_Password_Notices {
 		 * 最後に使われた日（使われていなければ発行した日）から数える。コアは最後に使われた日を
 		 * 1日に1回しか更新しないので、1日未満の精度はない。
 		 *
-		 * @param int $days 日数。0 なら消さない
+		 * @param int $days 日数。設定画面の値で、既定は 90。0 なら消さない
 		 */
-		return max( 0, (int) apply_filters( 'pubpla_gatekeeper_application_password_expire_days', 90 ) );
+		return max( 0, (int) apply_filters( 'pubpla_gatekeeper_application_password_expire_days', PubPla_Gatekeeper_Settings::number( 'application_password_expire_days' ) ) );
 	}
 
 	/**
@@ -363,6 +363,30 @@ class PubPla_Gatekeeper_Application_Password_Notices {
 			}
 		}
 		return $users;
+	}
+
+	/**
+	 * アプリケーションパスワードを持っているユーザーの数を、段階ごとに数える
+	 *
+	 * 連携専用アカウントは段階に関係なく使えるので数えない。設定画面で、機能をオンにする前や
+	 * 許可する段階を変える前に、どの段階を選べば誰が止まるかを見せるために使う。
+	 *
+	 * @return array<int, int> 段階 => 人数（段階の昇順）
+	 */
+	public static function holder_tiers() {
+		$counts = array();
+		$ids    = self::holders();
+		cache_users( $ids );
+		foreach ( $ids as $user_id ) {
+			$user = get_userdata( $user_id );
+			if ( ! $user || PubPla_Gatekeeper_Application_Passwords::is_integration( $user_id ) ) {
+				continue;
+			}
+			$tier            = PubPla_Gatekeeper_Tier::of( $user );
+			$counts[ $tier ] = ( isset( $counts[ $tier ] ) ? $counts[ $tier ] : 0 ) + 1;
+		}
+		ksort( $counts );
+		return $counts;
 	}
 
 	/**

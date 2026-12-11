@@ -68,7 +68,7 @@ The setup script manages `.htaccess` rules between markers:
 The development environment also activates the [Two Factor](https://wordpress.org/plugins/two-factor/) plugin. The `two_factor` feature is off by default, so admin logs in with a password. To try [two-factor authentication](#two-factor-authentication), turn it on and read the code in Mailpit:
 
 ```bash
-npm run cli option update pubpla_gatekeeper_features '{"two_factor":true}' -- --format=json
+npm run cli option update pubpla_gatekeeper_feature_two_factor 1
 ```
 
 ### Cleanup
@@ -112,7 +112,8 @@ pubpla-gatekeeper/
 ├── includes/
 │   ├── class-pubpla-gatekeeper.php             # Main class
 │   ├── class-login-action-guard.php            # Rejects mismatched wp-login.php actions
-│   ├── class-settings.php                      # Feature toggles and their defaults
+│   ├── class-settings.php                      # Settings: features, numbers, defaults, sanitizing
+│   ├── class-settings-screen.php               # Settings screen (single site and network admin)
 │   ├── class-tier.php                          # Permission tiers (T0-T4)
 │   ├── class-user-state.php                    # User states: lock, pending password change, demotion
 │   ├── class-login-gate.php                    # Rejects locked users at authenticate
@@ -145,7 +146,11 @@ pubpla-gatekeeper/
 └── .htpasswd                                   # Basic authentication credentials (development only)
 ```
 
-## Feature toggles
+## Settings
+
+The settings screen is under **Settings > PubPla Gatekeeper** on single sites, and under **Network Admin > Settings > PubPla Gatekeeper** on multisite (the settings apply to the whole network). It has the feature toggles and the numbers below, and warns before a feature is turned on when it would stop something, for example how many users at each tier have application passwords. On a multisite install with several networks, the daily jobs (dormant check, application password cleanup) run only on the main network and use its settings; the screen says so on the other networks.
+
+### Feature toggles
 
 Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` is the only place that sets the defaults, and `PubPla_Gatekeeper_Settings::is_enabled( $feature )` is what code checks.
 
@@ -160,7 +165,7 @@ Each feature can be turned on or off. `PubPla_Gatekeeper_Settings::defaults()` i
 
 Defenses that never break legitimate requests, such as the [wp-login.php action guard](#wp-loginphp-action-guard), are always on and not listed here.
 
-A constant in `wp-config.php` fixes a feature, so the settings cannot change it. The name is `PUBPLA_GATEKEEPER_FEATURE_` plus the key in upper case:
+A constant in `wp-config.php` fixes a feature, so the settings cannot change it (the screen shows it as fixed). The name is `PUBPLA_GATEKEEPER_FEATURE_` plus the key in upper case:
 
 ```php
 define( 'PUBPLA_GATEKEEPER_FEATURE_POST_PASSWORD', false );
@@ -168,13 +173,13 @@ define( 'PUBPLA_GATEKEEPER_FEATURE_POST_PASSWORD', false );
 
 The order is constant, then the saved option, then the default. The `pubpla_gatekeeper_feature_enabled` filter runs last.
 
-Settings are stored network-wide in the `pubpla_gatekeeper_features` option (`get_site_option()`; a normal option on single sites). Until the settings screen exists, use WP-CLI. Write the whole value, because `patch` fails while the option does not exist yet:
+Each feature has its own option, `pubpla_gatekeeper_feature_` plus the key, stored network-wide (`get_site_option()`; a normal option on single sites). The values are 1 or 0. With WP-CLI:
 
 ```bash
 # Single site
-npm run cli option update pubpla_gatekeeper_features '{"post_password":false}' -- --format=json
+npm run cli option update pubpla_gatekeeper_feature_post_password 0
 # Multisite
-wp site option update pubpla_gatekeeper_features '{"post_password":false}' --format=json
+wp site option update pubpla_gatekeeper_feature_post_password 0
 ```
 
 To change a feature for one site only, use the `pubpla_gatekeeper_feature_enabled` filter. On multisite, check the site so that the other sites keep the network setting:
@@ -188,7 +193,34 @@ add_filter( 'pubpla_gatekeeper_feature_enabled', function ( $enabled, $feature )
 }, 10, 2 );
 ```
 
-Stored values are read with `wp_validate_boolean()`, so the strings WP-CLI saves by default (`"false"`, `"0"`) mean off.
+Values are saved as 1 or 0 whatever is given (`"false"` and `"0"` mean off), because the options are registered with `register_setting()` on `init`, so the sanitizing also applies to WP-CLI and `update_site_option()`.
+
+### Numbers
+
+Periods and tiers are saved the same way, one option each. The option name is also the name of the filter that has the last word, so a site can still change the value in code:
+
+| Setting | Option and filter | Default | Range |
+|---|---|---|---|
+| Tier that must use [two-factor authentication](#two-factor-authentication) (and above) | `pubpla_gatekeeper_two_factor_min_tier` | 2 | 0-4 |
+| Highest tier that can use [application passwords](#application-passwords) | `pubpla_gatekeeper_application_passwords_max_tier` | 1 | -1-4 (-1: integration accounts only) |
+| Days before unused application passwords are [deleted](#notices-and-cleanup) | `pubpla_gatekeeper_application_password_expire_days` | 90 | 0 or more (0 keeps them) |
+| Tier checked for [dormancy](#dormant-users) (and above) | `pubpla_gatekeeper_dormant_min_tier` | 2 | 1-4 |
+| Days without activity before the pause | `pubpla_gatekeeper_dormant_days` | 90 | 2 or more |
+| Days before the pause that the warning is sent | `pubpla_gatekeeper_dormant_warning_days` | 14 | 1 to the pause minus 1 |
+| Days after the pause before demotion | `pubpla_gatekeeper_dormant_demote_days` | 90 | 0 or more (0 never demotes) |
+
+- `PubPla_Gatekeeper_Settings::numbers()` declares them with their defaults and ranges. Saved values outside the range are clamped, and values that are not numbers become the default.
+- A range that depends on another setting (the warning must be shorter than the pause) is applied when the value is read. The screen shows the value in effect when it differs from the saved one, whether a filter or another setting changed it.
+
+```bash
+wp site option update pubpla_gatekeeper_dormant_days 120   # single sites: npm run cli option update ...
+```
+
+### How the screen saves
+
+- Single sites use the Settings API (`options.php`, group `pubpla_gatekeeper`). Features fixed by a constant are removed from the group (`allowed_options`, priority 20, after core adds the registered settings at 10), because their disabled checkboxes are not sent and would otherwise be saved as off.
+- `options.php` saves only site options, so on multisite the form posts to `edit.php?action=pubpla_gatekeeper_settings` (`network_admin_edit_{action}`), which checks the same nonce and `manage_network_options`, and saves with `update_site_option()`. Missing checkboxes are saved as off, as `options.php` does.
+- `update_site_option()` compares the new value with the old one before sanitizing, and a missing option's old value is `false`, so `false` would never be saved and a feature that is on by default could not be turned off. The plugin sanitizes on `pre_update_site_option_{$option}` too.
 
 When `post_password` is off, the form posts to core's `wp-login.php?action=postpass` and the REST route is not registered. The JS only handles forms the plugin rewrote (marked with `data-pubpla-gatekeeper="post-password"`), so core forms are submitted normally.
 
@@ -339,7 +371,7 @@ Other ways to learn which accounts exist are left to other plugins, so this one 
 
 - Users at or above the tier who have no usable method get Two Factor's **email codes** (`two_factor_enabled_providers_for_user`). A method that is enabled but cannot be used, such as backup codes that are all used up, does not count. A password alone does not log them in; the code goes to the account's email address. They can add an authenticator app or a passkey from their profile, and that becomes the primary method. Nothing is saved, so a user whose role drops below the tier is no longer required. However, the profile screen shows email codes as checked, so if the user saves their profile, Two Factor stores that choice and email codes stay on until the user turns them off.
 - Letting users without two-factor in to set it up is not done: whoever has the stolen password could register their own device first and take over the account.
-- The tier can be changed with `pubpla_gatekeeper_two_factor_min_tier` (0-4, default 2). There is no per-user exemption.
+- The tier can be changed on the [settings screen](#numbers) (`pubpla_gatekeeper_two_factor_min_tier`, 0-4, default 2). There is no per-user exemption.
 - Sessions that did not pass two-factor authentication (logins from before the feature was turned on, for example) are sent to Two Factor's re-authentication (`wp-login.php?action=revalidate_2fa`) on admin screens, and refused on admin Ajax (403) and on REST requests authenticated by cookie (401, `pubpla_gatekeeper_two_factor_required`). Without this, such sessions would last up to 14 days.
 - For required users, exemptions that other code adds through Two Factor's filters do not apply: `two_factor_is_required_for_user` returning false (trusted networks, for example), and `two_factor_user_api_login_enable` allowing the normal password over XML-RPC. Two Factor refuses password logins over the API for users with two-factor; application passwords still work (only for the attempt that used one, so a password login later in the same `system.multicall` is refused), and [application passwords](#application-passwords) are refused above T1 anyway.
 - If Two Factor is not active (or older than 0.14), or its email provider is turned off (`two_factor_providers`, or Two Factor's own settings on a single site), nothing is enforced and administrators see a warning.
@@ -351,7 +383,7 @@ Recovery:
 
 - A user who lost their device uses Two Factor's backup codes, if they generated them.
 - Otherwise an administrator resets their methods: `wp two-factor disable <user>` (Two Factor 0.17 or later; for older versions, `wp user meta delete <user> _two_factor_enabled_providers`). The user is back on email codes, so this does not open the account to a password alone.
-- If nobody can log in (mail is broken), turn the feature off with WP-CLI: `wp site option update pubpla_gatekeeper_features '{"two_factor":false}' --format=json` (on single sites, `wp option update ...`), or define `PUBPLA_GATEKEEPER_FEATURE_TWO_FACTOR` as `false` in `wp-config.php`.
+- If nobody can log in (mail is broken), turn the feature off with WP-CLI: `wp site option update pubpla_gatekeeper_feature_two_factor 0` (on single sites, `wp option update ...`), or define `PUBPLA_GATEKEEPER_FEATURE_TWO_FACTOR` as `false` in `wp-config.php`.
 
 Tests use Two Factor installed by Composer from [WordPress Packagist](https://wpackagist.org/) (`vendor/wpackagist-plugin/two-factor`). `tests/bootstrap.php` loads it only on WordPress versions it supports, and `tests/TestTwoFactor.php` is skipped otherwise (for example, on WordPress 6.6 in CI). The development environment activates Two Factor and catches its mail with [Mailpit](#mail-mailpit).
 
@@ -362,7 +394,7 @@ Tests use Two Factor installed by Composer from [WordPress Packagist](https://wp
 The feature (`application_passwords`) is **off by default**, so updating the plugin does not stop integrations that use an editor's or administrator's application password. Before turning it on, move those integrations to integration accounts: the notice below lists who still has application passwords only while the feature is on, so check with `wp user application-password list <user>`, or turn it on and fix what the notices report.
 
 ```bash
-npm run cli option update pubpla_gatekeeper_features '{"application_passwords":true}' -- --format=json
+npm run cli option update pubpla_gatekeeper_feature_application_passwords 1
 ```
 
 - **Using** one is refused on `wp_authenticate_application_password_errors`, after the password matched: `pubpla_gatekeeper_application_password_not_allowed` (403, with a message that asks for an integration account). A wrong password still gets the [single login error](#login-lockout), so the tier is not revealed. Core's `wp_is_application_passwords_available_for_user` is not used, because core calls it before the check (any password would reveal the tier), and because it also hides the list on the profile screen, so leftover passwords could not be deleted.
@@ -370,7 +402,7 @@ npm run cli option update pubpla_gatekeeper_features '{"application_passwords":t
 - **Creating** one is refused through `create_app_password` (`map_meta_cap`, decided by the user it is created for, also when an administrator creates it), and on the "Authorize Application" screen. That screen's no-JS approval and `wp user application-password create` create it without checking capabilities; such a password is refused when used.
 - REST clients usually see `rest_not_logged_in` (401) instead of the refusal, as with every application password error. The REST server forgets the "not logged in" user decided before the request was known to be REST, and core reports the application password result at `rest_authentication_errors` priority 90 only if something asked for the current user before that; usually nothing has. The plugin does not force it: browsers send the Basic authentication credentials of `wp-login.php` with other requests too, and checking them as an application password would make anonymous REST requests (the [post password form](#post-password)) fail on sites that have any application password ([#51939](https://core.trac.wordpress.org/ticket/51939)). The administrator's notice tells why instead.
 - Refusals with the right credentials are not counted by the [login lockout](#login-lockout) or the [site-wide alert](#site-wide-alert), so an integration that keeps sending a refused password over XML-RPC does not lock the account owner out. XML-RPC answers every failure with "Incorrect username or password"; the notice below tells the administrator why.
-- The tier can be changed with `pubpla_gatekeeper_application_passwords_max_tier` (-1 to 4, default 1). -1 allows only integration accounts.
+- The tier can be changed on the [settings screen](#numbers) (`pubpla_gatekeeper_application_passwords_max_tier`, -1 to 4, default 1). -1 allows only integration accounts. The screen shows how many users at each tier have application passwords (integration accounts not included), so you can see who stops before saving a tier.
 - `disable_application_passwords` turns them off for everyone with core's `wp_is_application_passwords_available`.
 
 ### Integration accounts
@@ -396,7 +428,7 @@ Which login used an application password is decided per attempt, so a password l
 | One is created for an integration account | the administrator too | an unexpected one is a sign of a hijacked administrator |
 | Unused ones are deleted | the user | |
 
-- While the feature is on, every day (WP-Cron; on multisite, only on the main site of the main network, because user meta is shared by every network), application passwords not used for 90 days are deleted (`pubpla_gatekeeper_application_password_expire_days`, 0 turns it off). "Used" is core's `last_used`, which core updates at most once a day; one never used counts from when it was created. An integration that runs less often than that needs a longer period.
+- While the feature is on, every day (WP-Cron; on multisite, only on the main site of the main network, because user meta is shared by every network), application passwords not used for 90 days are deleted (the [settings screen](#numbers), `pubpla_gatekeeper_application_password_expire_days`; 0 turns it off). "Used" is core's `last_used`, which core updates at most once a day; one never used counts from when it was created. An integration that runs less often than that needs a longer period.
 - Mails can be changed or cancelled with `pubpla_gatekeeper_application_password_email` (`to`, `subject`, `message`, `headers`; the type, `refused`, `created`, `created_integration`, or `deleted`; the user; the names). An empty `to` cancels it.
 - Core may get expiration dates for application passwords set when they are created ([#53995](https://core.trac.wordpress.org/ticket/53995)). That is a different thing from deleting unused ones, and both can apply.
 
@@ -409,7 +441,7 @@ Not done yet: limiting which REST routes an application password can reach.
 The feature (`dormant_users`) is **off by default**, so updating the plugin does not pause administrators who have not logged in for a while.
 
 ```bash
-npm run cli option update pubpla_gatekeeper_features '{"dormant_users":true}' -- --format=json
+npm run cli option update pubpla_gatekeeper_feature_dormant_users 1
 ```
 
 | Stage | When (default) | What happens |
@@ -427,7 +459,7 @@ npm run cli option update pubpla_gatekeeper_features '{"dormant_users":true}' --
 - **The last administrator is not demoted** (on multisite, the last super admin who is not locked; also the network's admin email account and super admins fixed by `$super_admins`, which core cannot demote). The administrator is told instead, once every 30 days. Pausing still applies, because the mail brings them back.
 - Demotion uses `PubPla_Gatekeeper_User_State::demote()` with no role, on every site the user belongs to, including archived ones; the user stays a member. Capabilities given directly to the user (`add_cap()`) are removed and saved too. Super admin status is removed on the network the check runs on (the main network); if core refuses (`$super_admins` is defined), nothing is changed and the administrator is told. Before pausing or demoting, the user is read again, so someone who logged in while the check was running is not stopped. A demoted user who logs in from the link has no role until an administrator restores them.
 
-Filters: `pubpla_gatekeeper_dormant_min_tier` (1-4, default 2), `pubpla_gatekeeper_dormant_days` (90), `pubpla_gatekeeper_dormant_warning_days` (14), `pubpla_gatekeeper_dormant_demote_days` (90; 0 never demotes). These move to the settings screen (#35).
+The tier and the periods are on the [settings screen](#numbers): `pubpla_gatekeeper_dormant_min_tier` (1-4, default 2), `pubpla_gatekeeper_dormant_days` (90), `pubpla_gatekeeper_dormant_warning_days` (14), `pubpla_gatekeeper_dormant_demote_days` (90; 0 never demotes).
 
 ### Daily check and WP-CLI
 
@@ -439,7 +471,7 @@ wp pubpla-gatekeeper dormant list --format=csv # every account that can become d
 wp pubpla-gatekeeper dormant restore <user>    # unlock, and give back the roles and super admin status this feature removed
 ```
 
-`restore` keeps a role an administrator changed after the demotion (`pubpla_gatekeeper_demotion_discarded`). Super admin status is given back only on the network it was removed from; elsewhere, `restore` warns and keeps the record, so run it again with that network's `--url`. Deleted application passwords cannot be restored. `--dry-run` and `list` do not save the starting point. `wp pubpla-gatekeeper unlock <user>` also ends a pause, but does not give roles back.
+`restore` keeps a role an administrator changed after the demotion (`pubpla_gatekeeper_demotion_discarded`). Super admin status is given back only on the network it was removed from; elsewhere, `restore` warns and keeps the record, so run it again with that network's `--url`. Deleted application passwords cannot be restored. `--dry-run` and `list` do not save the starting point. `list` also works while the feature is off, so you can see who would be warned first (the `next` column) before turning it on. `wp pubpla-gatekeeper unlock <user>` also ends a pause, but does not give roles back.
 
 Mails can be changed or cancelled with `pubpla_gatekeeper_dormant_email` (`to`, `subject`, `message`, `headers`; the type, `warning` or `digest`; the user or the events). The mail sent on login uses `pubpla_gatekeeper_unlock_email`, whose fourth argument is `dormant`. Actions: `pubpla_gatekeeper_user_locked` (reason `dormant`), `pubpla_gatekeeper_user_demoted` (per site), `pubpla_gatekeeper_dormant_user_demoted`.
 

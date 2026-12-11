@@ -113,9 +113,9 @@ class PubPla_Gatekeeper_Two_Factor {
 		/**
 		 * 2FA を強制する最低の段階（0〜4）
 		 *
-		 * @param int $tier 段階。既定は T2（編集者）
+		 * @param int $tier 段階。設定画面の値で、既定は T2（編集者）
 		 */
-		return min( PubPla_Gatekeeper_Tier::T4, max( PubPla_Gatekeeper_Tier::T0, (int) apply_filters( 'pubpla_gatekeeper_two_factor_min_tier', PubPla_Gatekeeper_Tier::T2 ) ) );
+		return min( PubPla_Gatekeeper_Tier::T4, max( PubPla_Gatekeeper_Tier::T0, (int) apply_filters( 'pubpla_gatekeeper_two_factor_min_tier', PubPla_Gatekeeper_Settings::number( 'two_factor_min_tier' ) ) ) );
 	}
 
 	/**
