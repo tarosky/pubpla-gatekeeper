@@ -1,10 +1,17 @@
 <?php
-
 /**
  * 投稿パスワードの送信先
  *
  * wp-login.php を Basic 認証の内側に置くと、コアのパスワードフォーム（action=postpass）が使えない。
  * そこでフォームの送信先をこの REST エンドポイントに差し替え、コアと同じ Cookie を発行する。
+ *
+ * @package PubPla_Gatekeeper
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * 投稿パスワードの REST エンドポイント
  */
 class PubPla_Gatekeeper_Rest_Post_Password {
 
