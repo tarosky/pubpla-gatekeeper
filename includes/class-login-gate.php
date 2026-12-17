@@ -57,7 +57,7 @@ class PubPla_Gatekeeper_Login_Gate {
 		} elseif ( $lock ) {
 			return new WP_Error(
 				'pubpla_gatekeeper_locked',
-				esc_html__( 'このアカウントはロックされています。サイトの管理者に連絡してください。', 'pubpla-gatekeeper' )
+				esc_html__( 'This account is locked. Please contact the site administrator.', 'pubpla-gatekeeper' )
 			);
 		}
 		/**
@@ -98,7 +98,7 @@ class PubPla_Gatekeeper_Login_Gate {
 	 */
 	public static function application_password_errors( $error, $user ) {
 		if ( PubPla_Gatekeeper_User_State::is_locked( $user->ID ) ) {
-			$error->add( 'pubpla_gatekeeper_locked', esc_html__( 'このアカウントはロックされています。サイトの管理者に連絡してください。', 'pubpla-gatekeeper' ) );
+			$error->add( 'pubpla_gatekeeper_locked', esc_html__( 'This account is locked. Please contact the site administrator.', 'pubpla-gatekeeper' ) );
 		}
 	}
 }

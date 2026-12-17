@@ -5,7 +5,7 @@
  * この JS は、パスワードが違うときに遷移せずにエラーを出すための上乗せ。
  *
  * @handle pubpla-gatekeeper-post-password
- * @deps jquery, wp-api-fetch
+ * @deps jquery, wp-api-fetch, wp-i18n
  */
 
 jQuery( document ).ready( function( $ ) {
@@ -35,7 +35,7 @@ jQuery( document ).ready( function( $ ) {
 			// サーバーのメッセージは HTML として解釈させない。
 			$( '<div class="password-error" role="alert"></div>' )
 				.css( { color: 'red', marginTop: '10px' } )
-				.text( error.message || 'パスワードの認証に失敗しました。' )
+				.text( error.message || wp.i18n.__( 'The password could not be checked. Please try again.', 'pubpla-gatekeeper' ) )
 				.appendTo( $form );
 		} );
 	} );

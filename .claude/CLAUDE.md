@@ -23,7 +23,7 @@
 
 - WordPress Coding Standards、PHPStan Level 5（baseline を増やさない）。
 - クラスは `PubPla_Gatekeeper_` で始め、`includes/class-*.php` に置く（オートロードなし。`PubPla_Gatekeeper::load_dependencies()` で読み込む）。
-- テキストドメインは `pubpla-gatekeeper`。現状、画面に出る文字列は日本語。.org に公開する前に英語に切り替える予定。
+- テキストドメインは `pubpla-gatekeeper`。画面・メール・REST・JS に出る文字列は英語で書き、翻訳関数を通す（翻訳は .org 公開後に GlotPress で管理する）。JS は `@deps` に `wp-i18n` を入れて `wp.i18n.__()` を使う。WP-CLI のメッセージは英語のままで翻訳しない。
 - 対応バージョンは `composer.json`、Node は `.node-version`、CI のマトリックスは `.github/workflows/test.yml` を正とし、ここには書かない。
 
 ## テストの注意

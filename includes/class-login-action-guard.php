@@ -49,8 +49,8 @@ class PubPla_Gatekeeper_Login_Action_Guard {
 			return;
 		}
 		wp_die(
-			esc_html__( 'リクエストが不正です。', 'pubpla-gatekeeper' ),
-			esc_html__( '不正なリクエスト', 'pubpla-gatekeeper' ),
+			esc_html__( 'This request is not valid.', 'pubpla-gatekeeper' ),
+			esc_html__( 'Bad Request', 'pubpla-gatekeeper' ),
 			array( 'response' => 400 )
 		);
 	}
