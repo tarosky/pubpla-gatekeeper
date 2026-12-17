@@ -2,16 +2,14 @@
 /**
  * Plugin Name: PubPla Gatekeeper
  * Plugin URI: https://github.com/tarosky/pubpla-gatekeeper
- * Description: Keep privileged accounts accountable: tiered login protection, dormant account isolation, and breached-password checks for WordPress.
+ * Description: Keep privileged accounts accountable: tiered login protection, two-factor enforcement, and dormant account isolation for WordPress.
  * Version: nightly
  * Author: Tarosky INC.
  * Author URI: https://tarosky.co.jp
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: pubpla-gatekeeper
- * Domain Path: /languages
  * Requires at least: 6.6
- * Tested up to: 7.1
  * Requires PHP: 7.4
  * Network: true
  */
