@@ -174,7 +174,7 @@ class PubPla_Gatekeeper_Rest_Post_Password {
 			return;
 		}
 		/** This filter is documented in wp-login.php */
-		$expire = apply_filters( 'post_password_expires', time() + 10 * DAY_IN_SECONDS );
+		$expire = apply_filters( 'post_password_expires', time() + 10 * DAY_IN_SECONDS ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- コアのフィルター。
 		setcookie(
 			'wp-postpass_' . COOKIEHASH,
 			self::hash_password( $password ),

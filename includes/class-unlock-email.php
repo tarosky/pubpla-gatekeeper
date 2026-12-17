@@ -365,7 +365,7 @@ class PubPla_Gatekeeper_Unlock_Email {
 		if ( in_array( (int) $user_id, self::$consumed, true ) ) {
 			return true;
 		}
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- トークンそのものが検証になる。
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- トークンそのものが検証になる。保存済みのハッシュと比べるだけで、文字列かどうかは下で確かめる。
 		$token = isset( $_POST[ self::FIELD ] ) ? wp_unslash( $_POST[ self::FIELD ] ) : '';
 		if ( ! is_string( $token ) || '' === $token || ! PubPla_Gatekeeper_Unlock_Token::consume( $user_id, $token ) ) {
 			return false;

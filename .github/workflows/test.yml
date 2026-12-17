@@ -65,10 +65,48 @@ jobs:
       node_version: 22
       package: package
 
+  plugin-check:
+    name: Plugin Check
+    runs-on: ubuntu-latest
+    steps:
+      # リポジトリは source/ に置き、配布物と同じ中身を pubpla-gatekeeper/ に作って検査する。
+      # 作業ディレクトリに .wp-env.json がないので、アクションは開発用の wp-env 設定を読まない。
+      - uses: actions/checkout@v4
+        with:
+          path: source
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 7.4
+          tools: composer
+
+      - name: Setup Node.JS
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: 'source/.node-version'
+
+      # deploy.yml と同じ手順で ZIP の中身を作る（バージョンは nightly のまま）。
+      - name: Build the plugin as released
+        working-directory: source
+        run: |
+          composer install --no-dev --prefer-dist
+          npm ci --ignore-scripts
+          npm run package
+          curl -sL https://raw.githubusercontent.com/fumikito/wp-readme/master/wp-readme.php | php
+          rsync -a --exclude-from=.distignore ./ ../pubpla-gatekeeper/
+
+      - name: Run Plugin Check
+        uses: wordpress/plugin-check-action@v1
+        with:
+          build-dir: ./pubpla-gatekeeper
+          # Tested up to の更新は wp-outdated.yml の Issue で扱う。WordPress のリリース当日に関係のない PR まで落とさない。
+          ignore-codes: outdated_tested_upto_header
+
   status-check:
     name: Status Check
     runs-on: ubuntu-latest
-    needs: [ test, test-multisite, phpcs, phpstan, assets ]
+    needs: [ test, test-multisite, phpcs, phpstan, assets, plugin-check ]
     if: always()
     steps:
       - uses: re-actors/alls-green@release/v1
