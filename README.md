@@ -1,15 +1,15 @@
 # PubPla Gatekeeper
 
 Contributors: tarosky, Takahashi_Fumiki  
-Tags: login security, inactive users, brute force, pwned passwords, basic auth  
+Tags: login security, inactive users, brute force, two-factor, basic auth  
 Requires at least: 6.6  
-Tested up to: 7.1  
+Tested up to: 7.2  
 Requires PHP: 7.4  
 Stable Tag: nightly  
 License: GPLv2 or later  
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Keep privileged accounts accountable: tiered login protection, dormant account isolation, and breached-password checks for WordPress.
+Keep privileged accounts accountable: tiered login protection, two-factor enforcement, and dormant account isolation for WordPress.
 
 ## Description
 
@@ -18,7 +18,7 @@ PubPla Gatekeeper decides two things: who gets in, and who should still have the
 Most login security plugins treat every account the same. PubPla Gatekeeper scales authentication strength and account lifecycle to what each user can actually do. An account that can install plugins deserves stricter treatment than an account that can only write its own posts.
 
 <!-- only:github/ -->
-> **Status:** This plugin is under active development. Only the Basic authentication compatibility feature is available at this time. The other features below are on the roadmap. See [the epic issue](https://github.com/tarosky/pubpla-gatekeeper/issues/10) for progress.
+> **Status:** This plugin is under active development. See [the epic issue](https://github.com/tarosky/pubpla-gatekeeper/issues/10) for what is planned.
 <!-- /only:github -->
 
 ### Capability tiers
@@ -35,7 +35,7 @@ Each feature uses these tiers to decide how strictly to act.
 
 ### Features
 
-**Account-based login lock** (planned)
+**Account-based login lock** (available)
 
 - Counts failed logins per account, not per IP address, so distributed credential-stuffing attacks are covered.
 - While locked, every password attempt fails, even a correct one. Attackers learn nothing about whether a password was right.
@@ -50,13 +50,6 @@ Each feature uses these tiers to decide how strictly to act.
 - Accounts used through application passwords are not paused, so integrations keep working; the administrator is asked to move them to integration accounts.
 - The last administrator (or super admin) is never demoted.
 - A list of every account can be exported as CSV for periodic access reviews.
-
-**Breached-password checks** (planned)
-
-- Checks passwords against the [Have I Been Pwned](https://haveibeenpwned.com/Passwords) Pwned Passwords database using k-anonymity. Neither the password nor its full hash leaves your server.
-- Privileged users with a breached password must change it before entering the admin screen.
-- Breached passwords cannot be set on profile updates, password resets, or registration.
-- If the API is unreachable, the check is skipped and login is never blocked.
 
 **Two-factor enforcement** (available)
 
@@ -92,14 +85,6 @@ For development setup and testing, see [Development.md](Development.md) and [TES
 
 ## Frequently Asked Questions
 
-### Does this plugin send passwords to external services?
-
-No. The breached-password check sends only the first five characters of the SHA-1 hash of a password to the Have I Been Pwned API. The comparison is done on your server.
-
-### Will users be locked out if an external service is down?
-
-No. External checks fail open: if the API cannot be reached, the check is skipped.
-
 ### Does this plugin implement two-factor authentication?
 
 No. Two-factor authentication itself is provided by the Two Factor plugin. PubPla Gatekeeper only enforces it for privileged users.
@@ -117,3 +102,10 @@ No. Users and logins are shared across the network, so protection on some sites 
 ### 0.1.0
 
 * Renamed from Taro Bypass Password Protection to PubPla Gatekeeper.
+* Added permission tiers (T0-T4) and user states (lock, pending password change, demotion).
+* Added the per-account login lockout with a one-time unlock email, the same answers for unknown and real accounts, and an alert for many failed logins.
+* Added two-factor enforcement for privileged users (with the Two Factor plugin; off by default).
+* Added application password restrictions by tier and integration accounts (off by default).
+* Added dormant account isolation (off by default).
+* Added the settings screen (network admin on multisite).
+* Rejects wp-login.php requests whose action differs between the web server and WordPress.
