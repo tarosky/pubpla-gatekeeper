@@ -86,7 +86,7 @@ class PubPla_Gatekeeper_Rest_Post_Password {
 		if ( ! $post || ! is_post_publicly_viewable( $post ) ) {
 			// 下書き・非公開などもまとめて「見つからない」とし、存在する投稿 ID を漏らさない。
 			return $wants_json
-				? new WP_Error( 'rest_post_not_found', __( '該当するページは見つかりませんでした。', 'pubpla-gatekeeper' ), array( 'status' => 404 ) )
+				? new WP_Error( 'rest_post_not_found', __( 'The page could not be found.', 'pubpla-gatekeeper' ), array( 'status' => 404 ) )
 				: $this->redirect( home_url( '/' ) );
 		}
 		$redirect_to = get_permalink( $post );
@@ -94,7 +94,7 @@ class PubPla_Gatekeeper_Rest_Post_Password {
 		$password = (string) $request->get_param( 'post_password' );
 		if ( '' === $password ) {
 			return $wants_json
-				? new WP_Error( 'rest_post_no_password', __( 'パスワードが入力されていません。', 'pubpla-gatekeeper' ), array( 'status' => 400 ) )
+				? new WP_Error( 'rest_post_no_password', __( 'Please enter the password.', 'pubpla-gatekeeper' ), array( 'status' => 400 ) )
 				: $this->redirect( $redirect_to );
 		}
 		if ( empty( $post->post_password ) ) {
@@ -104,7 +104,7 @@ class PubPla_Gatekeeper_Rest_Post_Password {
 		if ( ! hash_equals( $post->post_password, $password ) ) {
 			// 遷移すればフォームが再表示されるので、ここでエラーを返しても漏れる情報は増えない。
 			return $wants_json
-				? new WP_Error( 'rest_post_wrong_password', __( 'パスワードが違います。', 'pubpla-gatekeeper' ), array( 'status' => 403 ) )
+				? new WP_Error( 'rest_post_wrong_password', __( 'The password is incorrect.', 'pubpla-gatekeeper' ), array( 'status' => 403 ) )
 				: $this->redirect( $redirect_to );
 		}
 		$this->set_cookie( $password );
