@@ -41,6 +41,8 @@ class PubPla_Gatekeeper_Login_Action_Guard {
 	 * @return void
 	 */
 	public function guard() {
+		// Web サーバーが見たままの生のクエリ文字列と比べるので、unslash も無害化もしない。出力もしない。
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$query = isset( $_SERVER['QUERY_STRING'] ) ? (string) $_SERVER['QUERY_STRING'] : '';
 		// 値を比べるだけで、何も処理しない。正規の画面に nonce はない。
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
