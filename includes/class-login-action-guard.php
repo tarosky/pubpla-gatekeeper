@@ -49,7 +49,7 @@ class PubPla_Gatekeeper_Login_Action_Guard {
 		// 値を比べるだけで、何も処理しない。正規の画面に nonce はない。
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 		$request_action = isset( $_REQUEST['action'] ) && is_string( $_REQUEST['action'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['action'] ) ) : null;
-		if ( null !== $request_action && wp_unslash( $_REQUEST['action'] ) !== $request_action ) {
+		if ( null !== $request_action && wp_slash( $request_action ) !== $_REQUEST['action'] ) {
 			// コアは無害化する前の値を使う。無害化で変わる値は、クエリの action と一致したことにしない。
 			$request_action = null;
 		}
