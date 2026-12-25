@@ -66,6 +66,8 @@ class PubPla_Gatekeeper_Lost_Password {
 	 * フックを登録する
 	 */
 	public static function register() {
+		add_action( 'login_form_lostpassword', array( __CLASS__, 'sanitize_redirect_to' ), PHP_INT_MIN );
+		add_action( 'login_form_retrievepassword', array( __CLASS__, 'sanitize_redirect_to' ), PHP_INT_MIN );
 		add_filter( 'retrieve_password_notification_email', array( __CLASS__, 'expect' ), PHP_INT_MAX, 4 );
 		add_filter( 'wp_mail', array( __CLASS__, 'capture' ), PHP_INT_MIN );
 		add_filter( 'pre_wp_mail', array( __CLASS__, 'pre_wp_mail' ), PHP_INT_MAX );
@@ -90,6 +92,24 @@ class PubPla_Gatekeeper_Lost_Password {
 	public static function is_request() {
 		return isset( $_SERVER['REQUEST_METHOD'] ) && 'POST' === $_SERVER['REQUEST_METHOD']
 			&& ( did_action( 'login_form_lostpassword' ) || did_action( 'login_form_retrievepassword' ) );
+	}
+
+	/**
+	 * 戻り先を、コアが使う前に無害化する
+	 *
+	 * 成功したときにリダイレクトするのはコアで、$_REQUEST の値をそのまま使う。こちらのリダイレクト
+	 * だけを無害化すると、細工した値（NUL など）で行き先が変わり、アカウントの存在が分かる。
+	 * 先に $_REQUEST を無害化しておけば、どちらも同じ値になる。
+	 */
+	public static function sanitize_redirect_to() {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- コアのフォームに nonce はない。
+		if ( ! self::enabled() || ! self::is_request() || ! isset( $_REQUEST['redirect_to'] ) ) {
+			return;
+		}
+		$_REQUEST['redirect_to'] = is_string( $_REQUEST['redirect_to'] )
+			? wp_slash( wp_sanitize_redirect( wp_unslash( $_REQUEST['redirect_to'] ) ) )
+			: '';
+		// phpcs:enable
 	}
 
 	/**
@@ -181,10 +201,9 @@ class PubPla_Gatekeeper_Lost_Password {
 			return;
 		}
 		if ( ! array_diff( $errors->get_error_codes(), self::HIDDEN_ERRORS, self::NOTICE_ERRORS ) ) {
-			// 成功したときのコアと、まったく同じ値で同じ関数を呼ぶ。不正な値（配列など）で
-			// エラーになるなら、それも同じになる。
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput -- コアと同じ扱い。
-			$redirect_to = ! empty( $_REQUEST['redirect_to'] ) ? $_REQUEST['redirect_to'] : 'wp-login.php?checkemail=confirm';
+			// 成功したときのコアと同じ行き先にする（sanitize_redirect_to() を参照）。
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- コアのフォームに nonce はない。
+			$redirect_to = ! empty( $_REQUEST['redirect_to'] ) ? wp_sanitize_redirect( wp_unslash( $_REQUEST['redirect_to'] ) ) : 'wp-login.php?checkemail=confirm';
 			self::redirect( $redirect_to );
 			return;
 		}
@@ -197,7 +216,7 @@ class PubPla_Gatekeeper_Lost_Password {
 	/**
 	 * リダイレクトして終える
 	 *
-	 * @param mixed $location 行き先（コアと同じく、検証していない値）
+	 * @param string $location 行き先（別のサイトなら wp_safe_redirect() が管理画面に変える）
 	 */
 	public static function redirect( $location ) {
 		wp_safe_redirect( $location );

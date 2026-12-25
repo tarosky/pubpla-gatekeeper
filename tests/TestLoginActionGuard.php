@@ -81,6 +81,46 @@ class TestLoginActionGuard extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Sanitizing the input does not hide a mismatch.
+	 *
+	 * @dataProvider provider_crafted
+	 * @param string $query          Raw query string.
+	 * @param mixed  $request_action $_REQUEST['action'], or null when PHP dropped it.
+	 */
+	public function test_guard_rejects_crafted_input( $query, $request_action ) {
+		$_SERVER['QUERY_STRING'] = wp_slash( $query );
+		if ( null !== $request_action ) {
+			$_REQUEST['action'] = wp_slash( $request_action );
+		}
+		$this->expectException( WPDieException::class );
+		( new PubPla_Gatekeeper_Login_Action_Guard() )->guard();
+	}
+
+	/**
+	 * Crafted requests.
+	 *
+	 * @return array
+	 */
+	public function provider_crafted() {
+		return array(
+			'hidden in a tag'         => array( 'x=<&action=postpass&y=>', 'login' ),
+			'encoded key'             => array( 'action=postpass&%61ction=login', 'login' ),
+			'encoded value'           => array( 'action=postpass&action=%6Cogin', 'login' ),
+			'key cut by NUL'          => array( 'action=postpass&action%00x=login', 'login' ),
+			'protocol in the query'   => array( 'x=javascript:1&action=postpass', 'login' ),
+			'tag in POST'             => array( 'action=postpass', '<b>postpass' ),
+			'octet in POST'           => array( 'action=postpass', 'postpass%20' ),
+			'line break in POST'      => array( 'action=postpass', "postpass\n" ),
+			'backslash in POST'       => array( 'action=postpass', 'post\\pass' ),
+			'line break in the query' => array( 'action=postpass%0A', "postpass\n" ),
+			'line break, then login'  => array( 'action=postpass%0A&action=login', 'login' ),
+			'line break, then POST'   => array( 'action=postpass%0A&action=postpass', 'login' ),
+			'array in POST'           => array( 'action=postpass', array( 'postpass' ) ),
+			'dropped by PHP'          => array( 'a=1&action=postpass', null ),
+		);
+	}
+
+	/**
 	 * The guard does nothing on a normal request.
 	 */
 	public function test_guard_passes() {

@@ -210,6 +210,51 @@ class TestSettings extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The network admin form saves the posted settings, and nothing else.
+	 *
+	 * @group ms-required
+	 */
+	public function test_save_network() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$saved   = array( $_POST, $_REQUEST );
+		$user_id = self::factory()->user->create();
+		grant_super_admin( $user_id );
+		wp_set_current_user( $user_id );
+		$_POST    = wp_slash(
+			array(
+				'_wpnonce'                                => wp_create_nonce( PubPla_Gatekeeper_Settings::GROUP . '-options' ),
+				'pubpla_gatekeeper_feature_dormant_users' => '1',
+				'pubpla_gatekeeper_dormant_days'          => '120',
+				'pubpla_gatekeeper_application_passwords_max_tier' => '-1',
+				'pubpla_gatekeeper_two_factor_min_tier'   => array( '4' ),
+				'pubpla_gatekeeper_other'                 => 'x',
+			)
+		);
+		$_REQUEST = $_POST;
+		$redirect = function ( $location ) {
+			throw new RuntimeException( $location );
+		};
+		add_filter( 'wp_redirect', $redirect );
+		try {
+			PubPla_Gatekeeper_Settings_Screen::save_network();
+			$this->fail( 'It did not redirect.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( 'updated=true', $e->getMessage() );
+		} finally {
+			remove_filter( 'wp_redirect', $redirect );
+			list( $_POST, $_REQUEST ) = $saved;
+		}
+		$this->assertTrue( PubPla_Gatekeeper_Settings::is_enabled( 'dormant_users' ) );
+		$this->assertFalse( PubPla_Gatekeeper_Settings::is_enabled( 'post_password' ) );
+		$this->assertSame( 120, PubPla_Gatekeeper_Settings::number( 'dormant_days' ) );
+		$this->assertSame( -1, PubPla_Gatekeeper_Settings::number( 'application_passwords_max_tier' ) );
+		$this->assertSame( 2, PubPla_Gatekeeper_Settings::number( 'two_factor_min_tier' ) );
+		$this->assertNull( get_site_option( 'pubpla_gatekeeper_other', null ) );
+	}
+
+	/**
 	 * Features fixed by a constant are not saved, so the disabled checkbox (never sent)
 	 * does not turn them off. Constants cannot be undefined; tests turn features on with
 	 * the filter, which still wins, and the constant matches the default.
