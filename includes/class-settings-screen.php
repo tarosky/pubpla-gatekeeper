@@ -546,8 +546,13 @@ class PubPla_Gatekeeper_Settings_Screen {
 		if ( ! current_user_can( self::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to manage these settings.', 'pubpla-gatekeeper' ), 403 );
 		}
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- register_setting() のサニタイズが update_site_option() の中で効く。
-		self::save( wp_unslash( $_POST ) );
+		$input = array();
+		foreach ( self::options() as $option ) {
+			if ( isset( $_POST[ $option ] ) ) {
+				$input[ $option ] = sanitize_text_field( wp_unslash( $_POST[ $option ] ) );
+			}
+		}
+		self::save( $input );
 		wp_safe_redirect( add_query_arg( 'updated', 'true', self::url() ) );
 		exit;
 	}

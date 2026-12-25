@@ -202,6 +202,40 @@ class TestLostPassword extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A crafted redirect_to goes to the same place for real and unknown accounts.
+	 *
+	 * @dataProvider provider_crafted_redirect_to
+	 * @param mixed $redirect_to The value sent.
+	 */
+	public function test_crafted_redirect_to( $redirect_to ) {
+		$results = array();
+		foreach ( array( 'reset-user', 'nobody' ) as $user_login ) {
+			$_REQUEST['redirect_to'] = wp_slash( $redirect_to );
+			$results[]               = $this->submit( $user_login );
+		}
+		$this->assertIsString( $results[0] );
+		$this->assertSame( $results[0], $results[1] );
+	}
+
+	/**
+	 * Values that slashing or sanitizing changes.
+	 *
+	 * @return array
+	 */
+	public function provider_crafted_redirect_to() {
+		return array(
+			'NUL'           => array( "/a\0b/" ),
+			'only NUL'      => array( "\0" ),
+			'quotes'        => array( '/a\'b"c/' ),
+			'backslash'     => array( '/a\\0b/' ),
+			'line break'    => array( "/a\r\nb%0d%0a/" ),
+			'multibyte'     => array( '/日本語 /' ),
+			'external site' => array( 'https://evil.example.com/' ),
+			'array'         => array( array( 'x' ) ),
+		);
+	}
+
+	/**
 	 * Another mail sent in between is not taken for the reset mail.
 	 */
 	public function test_other_mail_in_between() {

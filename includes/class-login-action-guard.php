@@ -41,12 +41,17 @@ class PubPla_Gatekeeper_Login_Action_Guard {
 	 * @return void
 	 */
 	public function guard() {
-		// Web サーバーが見たままの生のクエリ文字列と比べるので、unslash も無害化もしない。出力もしない。
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$query = isset( $_SERVER['QUERY_STRING'] ) ? (string) $_SERVER['QUERY_STRING'] : '';
+		// URL に使えない文字だけを取り除く。sanitize_text_field() はタグとみなした部分を丸ごと消すので、
+		// ?x=<&action=postpass&y=> のように action を隠せてしまう。
+		$query = isset( $_SERVER['QUERY_STRING'] ) ? wp_sanitize_redirect( wp_unslash( $_SERVER['QUERY_STRING'] ) ) : '';
 		// 値を比べるだけで、何も処理しない。正規の画面に nonce はない。
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$request_action = isset( $_REQUEST['action'] ) ? wp_unslash( $_REQUEST['action'] ) : null;
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
+		$request_action = isset( $_REQUEST['action'] ) && is_string( $_REQUEST['action'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['action'] ) ) : null;
+		if ( null !== $request_action && wp_unslash( $_REQUEST['action'] ) !== $request_action ) {
+			// コアは無害化する前の値を使う。無害化で変わる値は、クエリの action と一致したことにしない。
+			$request_action = null;
+		}
+		// phpcs:enable
 		if ( ! self::is_ambiguous( $query, $request_action ) ) {
 			return;
 		}
@@ -60,8 +65,8 @@ class PubPla_Gatekeeper_Login_Action_Guard {
 	/**
 	 * action の解釈が食い違いうるか
 	 *
-	 * @param string     $query          生のクエリ文字列（$_SERVER['QUERY_STRING']）
-	 * @param mixed|null $request_action WordPress が使う $_REQUEST['action']（unslash 済み）。なければ null
+	 * @param string     $query          クエリ文字列（$_SERVER['QUERY_STRING']）
+	 * @param mixed|null $request_action WordPress が使う $_REQUEST['action']（unslash 済み）。ないか、不正な値なら null
 	 * @return bool
 	 */
 	public static function is_ambiguous( $query, $request_action ) {
