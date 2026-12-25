@@ -43,6 +43,8 @@ class PubPla_Gatekeeper_Login_Action_Guard {
 	public function guard() {
 		// URL に使えない文字だけを取り除く。sanitize_text_field() はタグとみなした部分を丸ごと消すので、
 		// ?x=<&action=postpass&y=> のように action を隠せてしまう。
+		// %0A なども消えるので postpass%0A と postpass は同じ扱いになるが、実行される action とは
+		// 下で必ず比べるので、別の action には化けない。
 		$query = isset( $_SERVER['QUERY_STRING'] ) ? wp_sanitize_redirect( wp_unslash( $_SERVER['QUERY_STRING'] ) ) : '';
 		// 値を比べるだけで、何も処理しない。正規の画面に nonce はない。
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended

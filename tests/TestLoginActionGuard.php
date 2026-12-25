@@ -113,6 +113,8 @@ class TestLoginActionGuard extends WP_UnitTestCase {
 			'line break in POST'      => array( 'action=postpass', "postpass\n" ),
 			'backslash in POST'       => array( 'action=postpass', 'post\\pass' ),
 			'line break in the query' => array( 'action=postpass%0A', "postpass\n" ),
+			'line break, then login'  => array( 'action=postpass%0A&action=login', 'login' ),
+			'line break, then POST'   => array( 'action=postpass%0A&action=postpass', 'login' ),
 			'array in POST'           => array( 'action=postpass', array( 'postpass' ) ),
 			'dropped by PHP'          => array( 'a=1&action=postpass', null ),
 		);
