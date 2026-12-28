@@ -1,8 +1,4 @@
-name: Release Package
-
-# WordPress.org 公開前のため、現時点では GitHub Release に ZIP を添付するのみ。
-# WordPress.org で slug が承認されたら、下のコメントアウトしたステップを有効にし、
-# 「Build ZIP」ステップを削除する（10up のアクションが generate-zip で ZIP を作る）。
+name: Deploy to WordPress.org
 
 on:
   release:
@@ -12,9 +8,12 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    name: Build and attach plugin ZIP
+  deploy:
+    name: Deploy to WordPress.org
     runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://wordpress.org/plugins/pubpla-gatekeeper/
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -45,21 +44,13 @@ jobs:
           version: ${{ github.event.release.tag_name }}
           files: readme.txt,pubpla-gatekeeper.php
 
-      - name: Build ZIP
+      - name: Deploy to WordPress Directory
+        uses: 10up/action-wordpress-plugin-deploy@stable
+        with:
+          generate-zip: true
         env:
-          SLUG: ${{ github.event.repository.name }}
-        run: |
-          mkdir -p "/tmp/${SLUG}"
-          rsync -a --exclude-from=.distignore ./ "/tmp/${SLUG}/"
-          (cd /tmp && zip -rq "${GITHUB_WORKSPACE}/${SLUG}.zip" "${SLUG}")
-
-      # - name: Deploy to WordPress Directory
-      #   uses: 10up/action-wordpress-plugin-deploy@stable
-      #   with:
-      #     generate-zip: true
-      #   env:
-      #     SVN_USERNAME: ${{ secrets.WP_ORG_USERNAME_TAROSKY }}
-      #     SVN_PASSWORD: ${{ secrets.WP_ORG_PASSWORD_TAROSKY }}
+          SVN_USERNAME: ${{ secrets.WP_ORG_USERNAME_TAROSKY }}
+          SVN_PASSWORD: ${{ secrets.WP_ORG_PASSWORD_TAROSKY }}
 
       - name: Upload Release Asset
         uses: softprops/action-gh-release@v2
