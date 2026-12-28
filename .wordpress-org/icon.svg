@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="PubPla Gatekeeper">
+  <defs>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="52" y1="38" x2="204" y2="218">
+      <stop stop-color="#EECB00"/>
+      <stop offset="1" stop-color="#D6AA2E"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="#FFFFFF"/>
+  <path d="M128 38c22 17 46 24 68 25a8 8 0 0 1 8 8v50c0 47-32 80-76 97-44-17-76-50-76-97V71a8 8 0 0 1 8-8c22-1 46-8 68-25z" fill="url(#gold)"/>
+  <circle cx="128" cy="125" r="46" fill="#FFFFFF"/>
+  <circle cx="129.5" cy="122" r="31" fill="#0087B3"/>
+  <circle cx="117" cy="111" r="9" fill="#FFFFFF" opacity="0.92"/>
+</svg>
