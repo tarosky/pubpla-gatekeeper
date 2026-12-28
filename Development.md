@@ -101,9 +101,10 @@ JavaScript sources live in `assets/js/` and are built into `dist/js/` by [grab-d
 - **Pull requests**: `test.yml` runs PHPUnit (PHP 7.4/8.3 × WordPress 6.6/latest, plus one multisite run), PHPCS, PHPStan, and the asset build. `Status Check` is the single required check. After CI passes, Claude reviews the PR.
 - **Plugin Check**: `test.yml` also builds the plugin the same way as `deploy.yml` (without `.distignore`d files, with `readme.txt`) and runs [Plugin Check](https://wordpress.org/plugins/plugin-check/) on it with [plugin-check-action](https://github.com/WordPress/plugin-check-action). Errors fail the check; warnings are shown as annotations. `outdated_tested_upto_header` is ignored, because `wp-outdated.yml` opens an issue for it and a new WordPress release should not fail unrelated pull requests. To run it locally, build the package into a folder inside the plugin (so that wp-env can see it), and run `npm run cli plugin check wp-content/plugins/pubpla-gatekeeper/<folder>` with Plugin Check installed.
 - **Merges to main**: release-drafter updates the draft release.
-- **Publishing a release**: `deploy.yml` builds the plugin, converts `README.md` to `readme.txt`, writes the tag as the version, and attaches `pubpla-gatekeeper.zip` to the release. The version in the source stays `nightly`.
+- **Publishing a release**: `deploy.yml` builds the plugin, converts `README.md` to `readme.txt`, writes the tag as the version, commits it to the [WordPress.org SVN repository](https://plugins.svn.wordpress.org/pubpla-gatekeeper/) (`trunk`, `tags/<version>`, and `assets`), and attaches `pubpla-gatekeeper.zip` to the release. The version in the source stays `nightly`. A version that already has a tag in SVN is not deployed again.
+- **Icon and banners**: they are in `.wordpress-org/`, and a release updates them too. To update only them, run `asset-update.yml` by hand (Actions > Update WordPress.org assets). The banner's source is in `.claude/wp-org-assets/`.
 
-The plugin is not on WordPress.org yet. Once the slug is approved, enable the commented-out deploy step in `deploy.yml` and add `wp-plugin-audit.yml` / `asset-update.yml` from the reference plugin (rich-taxonomy).
+After the first release on WordPress.org, add `wp-plugin-audit.yml` from the reference plugin (rich-taxonomy). It needs the plugin's page.
 
 ## File Structure
 
