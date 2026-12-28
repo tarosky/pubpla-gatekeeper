@@ -1,6 +1,6 @@
 {
 	"name": "tarosky/pubpla-gatekeeper",
-	"description": "Keep privileged accounts accountable: tiered login protection, dormant account isolation, and breached-password checks for WordPress.",
+	"description": "Keep privileged accounts accountable: tiered login protection, two-factor enforcement, and dormant account isolation for WordPress.",
 	"type": "wordpress-plugin",
 	"minimum-stability": "stable",
 	"license": "GPL-2.0-or-later",

@@ -109,6 +109,16 @@ Application passwords belong to WordPress and are not deleted.
 
 ## Changelog
 
+### 0.1.2
+
+* First release on WordPress.org.
+* Fixed: the link in the unlock email did not work with plugins that replace the login page, such as Theme My Login. It now opens the site's usual login page.
+* Deleting the plugin now deletes all the data it stored.
+
+### 0.1.1
+
+* Sanitizes the query string and the redirect URL on the login and lost password screens, the token of the unlock email, and the network settings.
+
 ### 0.1.0
 
 * Renamed from Taro Bypass Password Protection to PubPla Gatekeeper.
