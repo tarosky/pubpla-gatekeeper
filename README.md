@@ -97,6 +97,12 @@ Yes. Password-protected posts are handled through the REST API, so visitors neve
 
 No. Users and logins are shared across the network, so protection on some sites only could be bypassed by logging in through another site. The plugin can only be activated network-wide.
 
+### What happens to the data when I delete the plugin?
+
+Deleting the plugin removes everything it stored: settings, login failure records, and the state of each user. Accounts it paused can log in again as soon as the plugin is deactivated. Accounts it demoted stay without a role, so that unused privileged accounts do not come back by themselves. To give their roles back, run `wp pubpla-gatekeeper dormant restore <user>` before you delete the plugin.
+
+Application passwords belong to WordPress and are not deleted.
+
 ## Changelog
 
 ### 0.1.0
