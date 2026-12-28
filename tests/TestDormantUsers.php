@@ -310,7 +310,7 @@ class TestDormantUsers extends WP_UnitTestCase {
 		PubPla_Gatekeeper_Unlock_Email::send_queued();
 		$mails = $this->mails_to( $user->user_email );
 		$this->assertCount( 1, $mails );
-		$this->assertSame( 1, preg_match( '/[?&]token=([A-Za-z0-9]+)/', $mails[0]['body'], $matches ) );
+		$this->assertSame( 1, preg_match( '/[?&]pubpla_gatekeeper_token=([A-Za-z0-9]+)/', $mails[0]['body'], $matches ) );
 
 		// Another try while the link is valid sends no more mail.
 		wp_authenticate( $user->user_login, 'correct-password' );

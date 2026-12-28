@@ -18,11 +18,19 @@ class TestUnlockEmail extends WP_UnitTestCase {
 	private $post;
 
 	/**
+	 * Saved $_GET.
+	 *
+	 * @var array
+	 */
+	private $get;
+
+	/**
 	 * Save globals and reset the mailer.
 	 */
 	public function set_up() {
 		parent::set_up();
 		$this->post = $_POST;
+		$this->get  = $_GET;
 		// Other tests may leave mails in the queue.
 		PubPla_Gatekeeper_Unlock_Email::send_queued();
 		reset_phpmailer_instance();
@@ -40,6 +48,7 @@ class TestUnlockEmail extends WP_UnitTestCase {
 	 */
 	public function tear_down() {
 		$_POST = $this->post;
+		$_GET  = $this->get;
 		PubPla_Gatekeeper_Unlock_Email::send_queued();
 		remove_all_filters( 'pubpla_gatekeeper_feature_enabled' );
 		remove_all_filters( 'pubpla_gatekeeper_unlock_token_ttl' );
@@ -103,7 +112,7 @@ class TestUnlockEmail extends WP_UnitTestCase {
 	private function token_from_mail() {
 		$mails = $this->mails();
 		$this->assertNotEmpty( $mails );
-		$this->assertSame( 1, preg_match( '/[?&]token=([A-Za-z0-9]+)/', end( $mails )['body'], $matches ) );
+		$this->assertSame( 1, preg_match( '/[?&]pubpla_gatekeeper_token=([A-Za-z0-9]+)/', end( $mails )['body'], $matches ) );
 		return $matches[1];
 	}
 
@@ -136,8 +145,8 @@ class TestUnlockEmail extends WP_UnitTestCase {
 		$mails = $this->mails();
 		$this->assertCount( 1, $mails );
 		$this->assertSame( 'unlock@example.com', $mails[0]['to'][0][0] );
-		$this->assertStringContainsString( 'action=' . PubPla_Gatekeeper_Unlock_Email::ACTION, $mails[0]['body'] );
-		$this->assertStringContainsString( 'user=' . $user->ID, $mails[0]['body'] );
+		$this->assertStringNotContainsString( 'action=pubpla', $mails[0]['body'], 'The link opens the usual login screen.' );
+		$this->assertStringContainsString( PubPla_Gatekeeper_Unlock_Email::QUERY_USER . '=' . $user->ID, $mails[0]['body'] );
 		$this->assertStringContainsString( wp_lostpassword_url(), $mails[0]['body'] );
 		$this->assertStringContainsString( 'expires in 60 minutes', $mails[0]['body'] );
 		$this->assertStringNotContainsString( 'key=', $mails[0]['body'], 'wp-login.php treats ?key= as a password reset.' );
@@ -336,5 +345,83 @@ class TestUnlockEmail extends WP_UnitTestCase {
 		$this->lock_out( 'unlock-user' );
 		$this->assertEmpty( $this->mails() );
 		$this->assertFalse( PubPla_Gatekeeper_Unlock_Token::exists( $user->ID ) );
+	}
+
+	/**
+	 * Open the link in the mail.
+	 *
+	 * @param int    $user_id User ID.
+	 * @param string $token   Token.
+	 */
+	private function open_link( $user_id, $token ) {
+		$_GET[ PubPla_Gatekeeper_Unlock_Email::QUERY_USER ]  = (string) $user_id;
+		$_GET[ PubPla_Gatekeeper_Unlock_Email::QUERY_TOKEN ] = $token;
+	}
+
+	/**
+	 * The link adds the token and a message to any login form, and does not use up the token.
+	 */
+	public function test_link_adds_field_and_message() {
+		$user = $this->user();
+		$this->lock_out( 'unlock-user' );
+		$token = $this->token_from_mail();
+		$this->open_link( $user->ID, $token );
+		$field = sprintf( '<input type="hidden" name="%s" value="%s" />', PubPla_Gatekeeper_Unlock_Email::FIELD, $token );
+
+		$this->assertSame( $field, get_echo( 'do_action', array( 'login_form' ) ) );
+		$errors = apply_filters( 'wp_login_errors', new WP_Error(), '' );
+		$this->assertSame( array( 'pubpla_gatekeeper_unlock_link' ), $errors->get_error_codes() );
+		$this->assertSame( 'message', $errors->get_error_data(), 'Login screens show it as a message, not an error.' );
+		$this->assertStringContainsString( 'unlock-user', $errors->get_error_message() );
+
+		$form = wp_login_form( array( 'echo' => false ) );
+		$this->assertStringContainsString( $field, $form );
+		$this->assertStringContainsString( 'You opened the link in our email', $form );
+
+		$this->assertInstanceOf( WP_User::class, $this->login_with_token( 'correct-password', $token ) );
+	}
+
+	/**
+	 * A wrong token, or a token of another user, adds only an error.
+	 */
+	public function test_invalid_link() {
+		$user = $this->user();
+		$this->lock_out( 'unlock-user' );
+		$token = $this->token_from_mail();
+		$links = array(
+			'wrong token'  => array( $user->ID, 'wrong' ),
+			'other user'   => array( self::factory()->user->create(), $token ),
+			'unknown user' => array( 999999, $token ),
+			'array'        => array( $user->ID, array( $token ) ),
+		);
+		foreach ( $links as $name => $link ) {
+			$this->open_link( $link[0], $link[1] );
+			$this->assertSame( '', get_echo( 'do_action', array( 'login_form' ) ), $name );
+			$errors = apply_filters( 'wp_login_errors', new WP_Error(), '' );
+			$this->assertSame( array( 'pubpla_gatekeeper_invalid_unlock_link' ), $errors->get_error_codes(), $name );
+		}
+	}
+
+	/**
+	 * Without the link, and in the result of a submitted form, nothing is added.
+	 */
+	public function test_no_message_without_link_or_after_post() {
+		$this->assertSame( '', get_echo( 'do_action', array( 'login_form' ) ) );
+		$this->assertFalse( apply_filters( 'wp_login_errors', new WP_Error(), '' )->has_errors() );
+		$this->assertStringNotContainsString( PubPla_Gatekeeper_Unlock_Email::FIELD, wp_login_form( array( 'echo' => false ) ) );
+
+		$this->open_link( $this->user()->ID, 'used' );
+		$_POST['log'] = 'unlock-user';
+		$this->assertFalse( apply_filters( 'wp_login_errors', new WP_Error(), '' )->has_errors() );
+	}
+
+	/**
+	 * After logging in with wp_login_form(), the user does not return to the used link.
+	 */
+	public function test_redirect_has_no_link_parameters() {
+		$this->open_link( 1, 'token' );
+		$url      = PubPla_Gatekeeper_Unlock_Email::url( 1, 'token' );
+		$defaults = apply_filters( 'login_form_defaults', array( 'redirect' => add_query_arg( 'keep', '1', $url ) ) );
+		$this->assertSame( add_query_arg( 'keep', '1', wp_login_url() ), $defaults['redirect'] );
 	}
 }

@@ -123,7 +123,7 @@ pubpla-gatekeeper/
 │   ├── class-lockout.php                       # Locks accounts after failed logins (#5)
 │   ├── class-login-errors.php                  # Same login errors for unknown and real users (#5)
 │   ├── class-unlock-token.php                  # One-time tokens for the unlock email (#5)
-│   ├── class-unlock-email.php                  # Sends the unlock email and shows its login form (#5)
+│   ├── class-unlock-email.php                  # Sends the unlock email and adds its token to login forms (#5)
 │   ├── class-rate-counter.php                  # Site-wide counts over the last hour (#5)
 │   ├── class-lockout-alert.php                 # Notifies the administrator of many failures (#5)
 │   ├── class-lost-password.php                 # Same lost password response for every username (#24)
@@ -325,8 +325,16 @@ See also [Site-wide alert](#site-wide-alert) for attacks on many accounts.
 - A failure on a locked account sends the mail if the user has no valid token. While a token is valid (1 hour, `pubpla_gatekeeper_unlock_token_ttl`), no more mail is sent, however long the attack goes on. A failed send deletes the token, so the next failure tries again. The token is checked again just before sending, but concurrent failures can still send a few mails; only the last link works.
 - The lockout message says "If this is your account, check your email" for every locked username, including unknown ones, which never get mail, and also while mail is [limited](#unlock-email).
 - The mail is sent after the response (`shutdown`, after `fastcgi_finish_request()` or `litespeed_finish_request()`), because only real accounts get mail and the time to send it would reveal them. Without either function (for example, Apache with mod_php), the mail is sent before the response ends, and the timing difference stays.
-- The link (`wp-login.php?action=pubpla-gatekeeper-unlock&user=ID&token=...`) only opens a login form with the username and the token in a hidden field (`pubpla_gatekeeper_unlock_token`). Opening it does not use up the token, so mail gateways that open links do no harm. The token is not passed as `key`, because `wp-login.php` treats `?key=` as a password reset. The page sends no referrer (it replaces core's `strict-origin-when-cross-origin` meta), so the URL with the token does not leak.
-- The form posts to core's `wp-login.php`. While locked, a valid token lets the password be checked (`pubpla_gatekeeper_lockout_bypass`). The token is used up before the check, so it works once, whether the password is right or wrong. Only the row that matches the verified token is deleted, so concurrent posts of the same link pass only once. A wrong password counts as a failure, which sends a new mail.
+- The link opens the site's usual login page: `wp_login_url()` with `?pubpla_gatekeeper_user=ID&pubpla_gatekeeper_token=...`. Opening it does not use up the token, so mail gateways that open links do no harm. The token is not passed as `key`, because `wp-login.php` treats `?key=` as a password reset. The page sends no referrer (it replaces core's `strict-origin-when-cross-origin` meta), so the URL with the token does not leak.
+- While the token in the URL is valid, the token is added to the login form as a hidden field (`pubpla_gatekeeper_unlock_token`), with a message that the user can log in even while logins are paused. There is no screen of its own, so it also works with plugins that replace the login page (checked with Theme My Login and WPS Hide Login). It needs one of these hooks:
+
+  | Login form | Hidden field | Message |
+  |---|---|---|
+  | `wp-login.php` and plugins that replace it | `login_form` action | `wp_login_errors` filter |
+  | `wp_login_form()` | `login_form_middle` filter | `login_form_top` filter |
+
+  A form that fires neither should call `do_action( 'login_form' )` inside `<form>`. The login page must also get the two parameters: check it if a CDN drops query strings, or if a redirect to a custom login page drops them. No cookie is used.
+- While locked, posting a valid token lets the password be checked (`pubpla_gatekeeper_lockout_bypass`). The token is used up before the check, so it works once, whether the password is right or wrong. Only the row that matches the verified token is deleted, so concurrent posts of the same link pass only once. A wrong password counts as a failure, which sends a new mail.
 - A login with a password deletes the token, even when the lockout record has already expired. Clearing the count (WP-CLI) also deletes it. Either way, the next attack sends a mail again.
 - Tokens are stored as SHA-256 hashes with an expiry in the `_pubpla_gatekeeper_unlock_token` user meta (network-wide), one per user. A wrong token does not delete the right one.
 - XML-RPC and application passwords cannot carry a token, so they keep failing while locked.
