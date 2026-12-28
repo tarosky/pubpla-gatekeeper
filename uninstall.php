@@ -35,16 +35,20 @@ if ( is_multisite() ) {
 	foreach ( $pubpla_gatekeeper_rows as $pubpla_gatekeeper_row ) {
 		delete_network_option( (int) $pubpla_gatekeeper_row->site_id, $pubpla_gatekeeper_row->meta_key );
 	}
-} else {
-	$pubpla_gatekeeper_names = $wpdb->get_col(
-		$wpdb->prepare(
-			"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
-			$pubpla_gatekeeper_likes[0],
-			$pubpla_gatekeeper_likes[1],
-			$pubpla_gatekeeper_likes[2]
-		)
-	);
-	array_map( 'delete_option', $pubpla_gatekeeper_names );
+	// シングルサイトだった頃のデータは、メインサイトのオプションに残っている。
+	switch_to_blog( get_main_site_id( get_main_network_id() ) );
+}
+$pubpla_gatekeeper_names = $wpdb->get_col(
+	$wpdb->prepare(
+		"SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
+		$pubpla_gatekeeper_likes[0],
+		$pubpla_gatekeeper_likes[1],
+		$pubpla_gatekeeper_likes[2]
+	)
+);
+array_map( 'delete_option', $pubpla_gatekeeper_names );
+if ( is_multisite() ) {
+	restore_current_blog();
 }
 
 // ユーザーの状態。降格の記録だけは、ロールと同じくサイトごとの接頭辞（wp_、wp_2_ など）が付く。
@@ -54,6 +58,11 @@ $pubpla_gatekeeper_keys = $wpdb->get_col(
 		$wpdb->esc_like( '_pubpla_gatekeeper_' ) . '%',
 		$wpdb->esc_like( $wpdb->base_prefix ) . '%' . $wpdb->esc_like( 'pubpla_gatekeeper_demotion' )
 	)
+);
+// LIKE の % は「数字と _」に絞れないので、ほかのプラグインの似た名前をここで除く。
+$pubpla_gatekeeper_keys = preg_grep(
+	'/^(_pubpla_gatekeeper_.+|' . preg_quote( $wpdb->base_prefix, '/' ) . '(\d+_)?pubpla_gatekeeper_demotion)$/',
+	$pubpla_gatekeeper_keys
 );
 foreach ( $pubpla_gatekeeper_keys as $pubpla_gatekeeper_key ) {
 	delete_metadata( 'user', 0, $pubpla_gatekeeper_key, '', true );

@@ -90,18 +90,21 @@ class TestUninstall extends WP_UnitTestCase {
 	 * Data of core and other plugins is kept, even when the name looks similar.
 	 */
 	public function test_keeps_other_data() {
+		global $wpdb;
 		$user_id = self::factory()->user->create( array( 'role' => 'editor' ) );
 		WP_Application_Passwords::create_new_application_password( $user_id, array( 'name' => 'App' ) );
 		// "_" is a wildcard in LIKE unless it is escaped.
 		update_site_option( 'pubplaXgatekeeperXother', 'keep' );
 		update_site_option( 'other_pubpla_gatekeeper_x', 'keep' );
 		update_user_meta( $user_id, 'other_pubpla_gatekeeper_demotion', 'keep' );
+		update_user_meta( $user_id, $wpdb->base_prefix . 'other_pubpla_gatekeeper_demotion', 'keep' );
 
 		$this->uninstall();
 
 		$this->assertSame( 'keep', get_site_option( 'pubplaXgatekeeperXother' ) );
 		$this->assertSame( 'keep', get_site_option( 'other_pubpla_gatekeeper_x' ) );
 		$this->assertSame( 'keep', get_user_meta( $user_id, 'other_pubpla_gatekeeper_demotion', true ) );
+		$this->assertSame( 'keep', get_user_meta( $user_id, $wpdb->base_prefix . 'other_pubpla_gatekeeper_demotion', true ) );
 		$this->assertCount( 1, WP_Application_Passwords::get_user_application_passwords( $user_id ) );
 		$this->assertSame( array( 'editor' ), get_userdata( $user_id )->roles );
 	}
@@ -123,7 +126,10 @@ class TestUninstall extends WP_UnitTestCase {
 		restore_current_blog();
 		$network_id = self::factory()->network->create();
 		update_network_option( $network_id, 'pubpla_gatekeeper_dormant_days', 120 );
-		$this->assertCount( 2, $this->stored() );
+		// Left from when the site was not a multisite.
+		update_option( 'pubpla_gatekeeper_feature_lockout', 1 );
+		update_option( '_site_transient_pubpla_gatekeeper_rate_login_failures', array() );
+		$this->assertCount( 4, $this->stored() );
 
 		$this->uninstall();
 
