@@ -28,6 +28,7 @@
 	</rule>
 
 	<file>pubpla-gatekeeper.php</file>
+	<file>uninstall.php</file>
 	<file>phpstan-bootstrap.php</file>
 	<file>includes</file>
 

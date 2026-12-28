@@ -111,6 +111,7 @@ After the first release on WordPress.org, add `wp-plugin-audit.yml` from the ref
 ```
 pubpla-gatekeeper/
 ├── pubpla-gatekeeper.php                       # Main plugin file
+├── uninstall.php                               # Deletes the stored data when the plugin is deleted
 ├── includes/
 │   ├── class-pubpla-gatekeeper.php             # Main class
 │   ├── class-login-action-guard.php            # Rejects mismatched wp-login.php actions
@@ -478,6 +479,14 @@ wp pubpla-gatekeeper dormant restore <user>    # unlock, and give back the roles
 Mails can be changed or cancelled with `pubpla_gatekeeper_dormant_email` (`to`, `subject`, `message`, `headers`; the type, `warning` or `digest`; the user or the events). The mail sent on login uses `pubpla_gatekeeper_unlock_email`, whose fourth argument is `dormant`. Actions: `pubpla_gatekeeper_user_locked` (reason `dormant`), `pubpla_gatekeeper_user_demoted` (per site), `pubpla_gatekeeper_dormant_user_demoted`.
 
 Users whose tier comes only from the `pubpla_gatekeeper_user_tier` filter (without the capabilities) are not found by the check.
+
+## Uninstall
+
+`uninstall.php` deletes everything the plugin stored, on every network and site. It finds the data by prefix instead of a list, so **the name of anything the plugin stores must start with `pubpla_gatekeeper_`** (`_pubpla_gatekeeper_` for user meta; the demotion record has the site's prefix before it). `tests/TestUninstall.php` stores every kind of data and checks that nothing is left. Add new kinds of data to it.
+
+- Demoted users stay without a role, and the record of their original roles is deleted too. Restoring them would bring back unused privileged accounts just because the plugin was deleted.
+- Site transients in a persistent object cache are not in the database and are left to expire (a day at most by default).
+- Do not try the deletion in the development environment: the plugin folder there is this repository, and WordPress deletes it. Install the ZIP on another site.
 
 ## Multisite
 
