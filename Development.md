@@ -103,8 +103,7 @@ JavaScript sources live in `assets/js/` and are built into `dist/js/` by [grab-d
 - **Merges to main**: release-drafter updates the draft release.
 - **Publishing a release**: `deploy.yml` builds the plugin, converts `README.md` to `readme.txt`, writes the tag as the version, commits it to the [WordPress.org SVN repository](https://plugins.svn.wordpress.org/pubpla-gatekeeper/) (`trunk`, `tags/<version>`, and `assets`), and attaches `pubpla-gatekeeper.zip` to the release. The version in the source stays `nightly`. A version that already has a tag in SVN is not deployed again.
 - **Icon and banners**: they are in `.wordpress-org/`, and a release updates them too. To update only them, run `asset-update.yml` by hand (Actions > Update WordPress.org assets). The banner's source is in `.claude/wp-org-assets/`.
-
-After the first release on WordPress.org, add `wp-plugin-audit.yml` from the reference plugin (rich-taxonomy). It needs the plugin's page.
+- **Plugin audit**: `wp-plugin-audit.yml` runs on the 1st of every month, reads the plugin's page and support forum on WordPress.org, and opens issues. `.claude/audit-identity.md` tells it what is out of scope.
 
 ## File Structure
 
