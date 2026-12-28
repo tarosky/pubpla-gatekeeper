@@ -13,9 +13,12 @@ defined( 'ABSPATH' ) || exit;
  * - ロック中の失敗のたびに、有効なトークンがなければメールを送る。有効なトークンがある間は
  *   送らないので、攻撃が続いてもメールはトークンの有効期間（既定 1 時間）に1通まで。
  *   ボタンで送らせる方式にしないのは、メール爆撃の入口を増やさないため。
- * - リンクはトークンを埋め込んだログインフォームを開くだけで、開いてもトークンは消費しない
- *   （メールのゲートウェイがリンクを開いても問題ない）。フォームから POST したときだけ、
- *   ロック中でもパスワードを照合する。トークンは照合の前に消費する（成否を問わず1回きり）。
+ * - リンクはそのサイトの普段のログイン画面を開く。トークンは login_form などのフックで、隠し項目
+ *   としてフォームに足す。専用の画面を作らないのは、ログイン画面を置き換えるプラグインでも
+ *   同じように動くようにするため（#43）。
+ * - 開いてもトークンは消費しない（メールのゲートウェイがリンクを開いても問題ない）。フォームから
+ *   POST したときだけ、ロック中でもパスワードを照合する。トークンは照合の前に消費する（成否を
+ *   問わず1回きり）。
  * - アカウントのロックは解かない。リンクを受け取った人だけがログインできる。
  * - メールは応答を返したあとに送る（fastcgi_finish_request() などが使えるとき）。送るのは
  *   実在するアカウントだけなので、送る時間が応答に乗ると、アカウントの存在が分かる。
@@ -26,9 +29,14 @@ defined( 'ABSPATH' ) || exit;
 class PubPla_Gatekeeper_Unlock_Email {
 
 	/**
-	 * wp-login.php の action
+	 * リンクの URL でユーザー ID を渡すパラメーター
 	 */
-	const ACTION = 'pubpla-gatekeeper-unlock';
+	const QUERY_USER = 'pubpla_gatekeeper_user';
+
+	/**
+	 * リンクの URL でトークンを渡すパラメーター
+	 */
+	const QUERY_TOKEN = 'pubpla_gatekeeper_token';
 
 	/**
 	 * ログインフォームでトークンを送るフィールド
@@ -83,7 +91,14 @@ class PubPla_Gatekeeper_Unlock_Email {
 		add_filter( 'pubpla_gatekeeper_lockout_bypass', array( __CLASS__, 'bypass' ), 10, 2 );
 		add_action( 'pubpla_gatekeeper_lockout_cleared', array( __CLASS__, 'lockout_cleared' ) );
 		add_filter( 'authenticate', array( __CLASS__, 'authenticate' ), PubPla_Gatekeeper_Lockout::PRIORITY + 5, 2 );
-		add_action( 'login_form_' . self::ACTION, array( __CLASS__, 'render_form' ) );
+		add_action( 'init', array( __CLASS__, 'protect_url' ) );
+		// wp-login.php と、ログイン画面を置き換えるプラグイン。
+		add_action( 'login_form', array( __CLASS__, 'print_field' ) );
+		add_filter( 'wp_login_errors', array( __CLASS__, 'add_message' ) );
+		// テーマなどが wp_login_form() で作ったフォーム。
+		add_filter( 'login_form_defaults', array( __CLASS__, 'clean_redirect' ) );
+		add_filter( 'login_form_top', array( __CLASS__, 'prepend_message' ) );
+		add_filter( 'login_form_middle', array( __CLASS__, 'append_field' ) );
 		// ログインの試行ごとに、消費したトークンの記録を消す（XML-RPC の system.multicall など）。
 		add_filter( 'authenticate', array( __CLASS__, 'start_attempt' ), 0 );
 	}
@@ -227,9 +242,10 @@ class PubPla_Gatekeeper_Unlock_Email {
 	}
 
 	/**
-	 * トークン付きのフォームの URL
+	 * トークン付きのログイン画面の URL
 	 *
-	 * トークンを「key」で渡さない。wp-login.php は ?key= があるとパスワードの再設定に切り替える。
+	 * どのページでもログイン画面になりうるので、ほかと重ならない名前で渡す。「key」も使わない。
+	 * wp-login.php は ?key= があるとパスワードの再設定に切り替える。
 	 *
 	 * @param int    $user_id ユーザー ID
 	 * @param string $token   トークン
@@ -238,9 +254,8 @@ class PubPla_Gatekeeper_Unlock_Email {
 	public static function url( $user_id, $token ) {
 		return add_query_arg(
 			array(
-				'action' => self::ACTION,
-				'user'   => (int) $user_id,
-				'token'  => rawurlencode( $token ),
+				self::QUERY_USER  => (int) $user_id,
+				self::QUERY_TOKEN => rawurlencode( $token ),
 			),
 			wp_login_url()
 		);
@@ -422,20 +437,56 @@ class PubPla_Gatekeeper_Unlock_Email {
 	}
 
 	/**
-	 * トークン付きのログインフォームを表示する（トークンは消費しない）
+	 * メールのリンクから開いたか
+	 *
+	 * @return bool
 	 */
-	public static function render_form() {
+	private static function is_link() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- トークンそのものが検証になる。
+		return isset( $_GET[ self::QUERY_USER ], $_GET[ self::QUERY_TOKEN ] );
+	}
+
+	/**
+	 * リンクのトークンが正しければ、そのユーザーとトークンを返す（トークンは消費しない）
+	 *
+	 * @return array{user:WP_User, token:string}|null
+	 */
+	private static function link() {
+		if ( ! self::is_link() ) {
+			return null;
+		}
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- トークンそのものが検証になる。
-		$user_id = isset( $_GET['user'] ) ? absint( $_GET['user'] ) : 0;
-		$token   = isset( $_GET['token'] ) && is_string( $_GET['token'] ) ? sanitize_text_field( wp_unslash( $_GET['token'] ) ) : '';
+		$user_id = absint( $_GET[ self::QUERY_USER ] );
+		$token   = is_string( $_GET[ self::QUERY_TOKEN ] ) ? sanitize_text_field( wp_unslash( $_GET[ self::QUERY_TOKEN ] ) ) : '';
 		// phpcs:enable
 		$user = $user_id ? get_userdata( $user_id ) : false;
+		if ( ! $user || ! self::form_available( $user->ID ) || ! PubPla_Gatekeeper_Unlock_Token::verify( $user->ID, $token ) ) {
+			return null;
+		}
+		return array(
+			'user'  => $user,
+			'token' => $token,
+		);
+	}
 
+	/**
+	 * リンクから開いたページをキャッシュさせず、URL のトークンを Referer に載せない
+	 */
+	public static function protect_url() {
+		if ( ! self::is_link() || headers_sent() ) {
+			return;
+		}
 		nocache_headers();
-		// URL にトークンがあるので、Referer に載せない。コアは login_header() の中で
-		// strict-origin-when-cross-origin の meta を登録し、同じオリジンには URL を送ってしまう。
-		// 登録はこのあとなので、login_head の中で外す。
 		header( 'Referrer-Policy: no-referrer' );
+		// wp-login.php では、コアがこのあとの login_init でヘッダーを上書きする。
+		add_filter(
+			'admin_referrer_policy',
+			function () {
+				return 'no-referrer';
+			}
+		);
+		// ログイン画面では strict-origin-when-cross-origin の meta が login_head に登録され、同じ
+		// オリジンには URL を送ってしまう。登録はこのあとなので、login_head の中で外す。
 		add_action(
 			'login_head',
 			function () {
@@ -444,35 +495,98 @@ class PubPla_Gatekeeper_Unlock_Email {
 			},
 			1
 		);
-		if ( ! $user || ! self::form_available( $user->ID ) || ! PubPla_Gatekeeper_Unlock_Token::verify( $user->ID, $token ) ) {
-			login_header(
-				__( 'Log In', 'pubpla-gatekeeper' ),
-				'',
-				new WP_Error( 'pubpla_gatekeeper_invalid_unlock_link', esc_html__( 'This link is invalid or has expired.', 'pubpla-gatekeeper' ) )
-			);
-			printf( '<p id="nav"><a href="%s">%s</a></p>', esc_url( wp_login_url() ), esc_html__( 'Log in', 'pubpla-gatekeeper' ) );
-			login_footer();
-			exit;
-		}
+	}
 
-		login_header(
-			__( 'Log In', 'pubpla-gatekeeper' ),
-			'<p class="message">' . esc_html__( 'Enter your password to log in. This form works only once.', 'pubpla-gatekeeper' ) . '</p>'
-		);
-		$field = sprintf( '<input type="hidden" name="%s" value="%s" />', esc_attr( self::FIELD ), esc_attr( $token ) );
-		add_filter(
-			'login_form_middle',
-			function ( $content ) use ( $field ) {
-				return $content . $field;
-			}
-		);
-		wp_login_form(
-			array(
-				'value_username' => $user->user_login,
-				'redirect'       => admin_url(),
-			)
-		);
-		login_footer( 'user_pass' );
-		exit;
+	/**
+	 * トークンの隠し項目。リンクから開いていなければ空
+	 *
+	 * @return string
+	 */
+	private static function field() {
+		$link = self::link();
+		return $link ? sprintf( '<input type="hidden" name="%s" value="%s" />', esc_attr( self::FIELD ), esc_attr( $link['token'] ) ) : '';
+	}
+
+	/**
+	 * ログインフォームに隠し項目を出す
+	 */
+	public static function print_field() {
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- field() でエスケープ済み。
+		echo self::field();
+	}
+
+	/**
+	 * wp_login_form() のフォームに隠し項目を足す
+	 *
+	 * @param string $content フォームの途中に足す HTML
+	 * @return string
+	 */
+	public static function append_field( $content ) {
+		return $content . self::field();
+	}
+
+	/**
+	 * wp_login_form() の既定の戻り先（今の URL）から、リンクのパラメーターを除く
+	 *
+	 * 残すと、ログインしたあとに使用済みのリンクへ戻る。
+	 *
+	 * @param array $defaults wp_login_form() の既定値
+	 * @return array
+	 */
+	public static function clean_redirect( $defaults ) {
+		if ( self::is_link() && isset( $defaults['redirect'] ) ) {
+			$defaults['redirect'] = remove_query_arg( array( self::QUERY_USER, self::QUERY_TOKEN ), $defaults['redirect'] );
+		}
+		return $defaults;
+	}
+
+	/**
+	 * リンクから開いた人へのメッセージ
+	 *
+	 * @return WP_Error メッセージがなければ空
+	 */
+	private static function message() {
+		$message = new WP_Error();
+		// フォームが同じ URL に送信することもある。送信の結果には、その画面のエラーだけを出す。
+		if ( ! self::is_link() || ! empty( $_POST ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- 送信かどうかだけを見る。
+			return $message;
+		}
+		$link = self::link();
+		if ( $link ) {
+			$message->add(
+				'pubpla_gatekeeper_unlock_link',
+				sprintf(
+					/* translators: %s: user login */
+					esc_html__( 'You opened the link in our email, so you can log in as %s even while logins to the account are paused. You can try your password only once.', 'pubpla-gatekeeper' ),
+					'<strong>' . esc_html( $link['user']->user_login ) . '</strong>'
+				),
+				'message'
+			);
+		} else {
+			$message->add( 'pubpla_gatekeeper_invalid_unlock_link', esc_html__( 'This link is invalid or has expired.', 'pubpla-gatekeeper' ) );
+		}
+		return $message;
+	}
+
+	/**
+	 * ログイン画面にメッセージを足す
+	 *
+	 * @param WP_Error $errors ログイン画面のエラーとメッセージ
+	 * @return WP_Error
+	 */
+	public static function add_message( $errors ) {
+		$errors->merge_from( self::message() );
+		return $errors;
+	}
+
+	/**
+	 * wp_login_form() のフォームの先頭にメッセージを足す
+	 *
+	 * @param string $content フォームの先頭に足す HTML
+	 * @return string
+	 */
+	public static function prepend_message( $content ) {
+		$message = self::message()->get_error_message();
+		return $message ? $content . '<p class="message">' . $message . '</p>' : $content;
 	}
 }

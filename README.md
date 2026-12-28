@@ -93,6 +93,10 @@ No. Two-factor authentication itself is provided by the Two Factor plugin. PubPl
 
 Yes. Password-protected posts are handled through the REST API, so visitors never have to pass Basic authentication.
 
+### Does the link in the unlock email work with a custom login page?
+
+Yes, if the page's login form fires WordPress's `login_form` action or is made with `wp_login_form()`. Plugins that replace the login page, such as Theme My Login and WPS Hide Login, work as they are. If you wrote the form yourself, call `do_action( 'login_form' )` inside it.
+
 ### Can I activate it on only some sites of a multisite network?
 
 No. Users and logins are shared across the network, so protection on some sites only could be bypassed by logging in through another site. The plugin can only be activated network-wide.
