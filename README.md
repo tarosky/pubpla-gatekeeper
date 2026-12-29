@@ -107,6 +107,11 @@ Deleting the plugin removes everything it stored: settings, login failure record
 
 Application passwords belong to WordPress and are not deleted.
 
+## Screenshots
+
+1. Login lockout and two-factor settings.
+2. Dormant account settings.
+
 ## Changelog
 
 ### 0.1.2
